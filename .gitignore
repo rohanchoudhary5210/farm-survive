@@ -1,0 +1,14 @@
+# Godot cache and local settings
+godot/.godot/
+godot/override.cfg
+*.tmp
+
+# builds and rendered videos (made from the project)
+web/
+*.zip
+godot/reels/
+
+# OS / editor junk
+Thumbs.db
+.DS_Store
+*.blend1

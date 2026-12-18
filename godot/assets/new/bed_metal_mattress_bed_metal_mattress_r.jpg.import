@@ -1,0 +1,44 @@
+[remap]
+
+importer="texture"
+type="CompressedTexture2D"
+uid="uid://bdl662pkj5efc"
+path.s3tc="res://.godot/imported/bed_metal_mattress_bed_metal_mattress_r.jpg-8a3116235d7c4d05a38b14cecbfa27fa.s3tc.ctex"
+metadata={
+"imported_formats": ["s3tc_bptc"],
+"vram_texture": true
+}
+generator_parameters={
+"md5": "a64b4e36378e30ad1a68f04b66a96af9"
+}
+
+[deps]
+
+source_file="res://assets/new/bed_metal_mattress_bed_metal_mattress_r.jpg"
+dest_files=["res://.godot/imported/bed_metal_mattress_bed_metal_mattress_r.jpg-8a3116235d7c4d05a38b14cecbfa27fa.s3tc.ctex"]
+
+[params]
+
+compress/mode=2
+compress/high_quality=false
+compress/lossy_quality=0.7
+compress/uastc_level=0
+compress/rdo_quality_loss=0.0
+compress/hdr_compression=1
+compress/normal_map=0
+compress/channel_pack=0
+mipmaps/generate=true
+mipmaps/limit=-1
+roughness/mode=0
+roughness/src_normal=""
+process/channel_remap/red=0
+process/channel_remap/green=1
+process/channel_remap/blue=2
+process/channel_remap/alpha=3
+process/fix_alpha_border=true
+process/premult_alpha=false
+process/normal_map_invert_y=false
+process/hdr_as_srgb=false
+process/hdr_clamp_exposure=false
+process/size_limit=0
+detect_3d/compress_to=0

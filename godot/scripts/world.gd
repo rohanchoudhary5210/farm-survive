@@ -1,0 +1,1211 @@
+extends Node3D
+## Builds the farm world and owns the box colliders.
+## Every position and size comes from index.html (the web version).
+
+const LAKE := Vector2(85, 70)
+const PF := Vector2(-110, 10)        # Patel farm
+const FLARE := Vector2(0, -62)       # north meadow
+const HOME := Vector2(12, 13)        # your house door
+const CELL := 8.0                    # collider grid cell size (m)
+
+class Col:
+	var x0 := 0.0
+	var x1 := 0.0
+	var z0 := 0.0
+	var z1 := 0.0
+	var on := true
+	var fence: Node3D = null   # set for fences and walls
+	var wall := false
+	var cx := 0.0
+	var cz := 0.0
+	var horiz := false
+
+var colliders: Array = []
+var grid := {}                 # Vector2i -> Array[Col]
+var fences: Array = []         # Col with fence set
+var gaps: Array = []           # {cx, cz, horiz}
+var gap_marks: Array = []
+var houses: Array = []         # {name, x, z, door: Vector2, loot: {}, searched}
+var trunks: Array = []         # {x, z, s, sy, dead, hp, can: [int], col, felled}
+var crops: Array = []          # {x, z, s, r, gone}
+var pickups: Array = []        # {type, x, z, node, taken}
+var cars: Array = []           # strip-for-scrap cars {x, z, done}
+
+var trunk_mm: MultiMesh
+var can_mm: MultiMesh
+var crop_mm: MultiMesh
+var barn_door: Node3D
+var barn_opening: Node3D
+var truck_light_mat: StandardMaterial3D
+var gen: Node3D
+var beacon: MeshInstance3D
+var flare_light: OmniLight3D
+var heli: Node3D
+var rotor: Node3D
+var fire_lights: Array = []
+
+var _mats := {}
+var _meshes := {}
+var _models := {}
+var M := {}
+
+# ---------- small helpers ----------
+static func hx(h: int) -> Color:
+	return Color.hex((h << 8) | 0xff)
+
+static func lake_d(x: float, z: float) -> float:
+	var dx := x - LAKE.x
+	var dz := z - LAKE.y
+	var a := atan2(dz, dx)
+	return sqrt(dx * dx + dz * dz) - (28.0 + 4.0 * sin(3.0 * a) + 3.0 * sin(5.0 * a + 1.0))
+
+func std(c: int, r := 0.85) -> StandardMaterial3D:
+	var k := "%d_%f" % [c, r]
+	if not _mats.has(k):
+		var m := StandardMaterial3D.new()
+		m.albedo_color = hx(c)
+		m.roughness = r
+		m.metallic_specular = 0.25
+		_mats[k] = m
+	return _mats[k]
+
+func unlit(c: Color, alpha := 1.0) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.albedo_color = Color(c, alpha)
+	if alpha < 1.0:
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	return m
+
+func box_mesh(w: float, h: float, d: float) -> BoxMesh:
+	var k := "b%f,%f,%f" % [w, h, d]
+	if not _meshes.has(k):
+		var b := BoxMesh.new()
+		b.size = Vector3(w, h, d)
+		_meshes[k] = b
+	return _meshes[k]
+
+func add_mesh(mesh: Mesh, mat, x: float, y: float, z: float, parent: Node = null) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.material_override = mat if mat is Material else std(mat)
+	mi.position = Vector3(x, y, z)
+	(parent if parent else self).add_child(mi)
+	return mi
+
+func box(w: float, h: float, d: float, mat, x: float, y: float, z: float, parent: Node = null) -> MeshInstance3D:
+	return add_mesh(box_mesh(w, h, d), mat, x, y, z, parent)
+
+func cyl(rt: float, rb: float, h: float, segs: int, mat, x: float, y: float, z: float, parent: Node = null) -> MeshInstance3D:
+	var c := CylinderMesh.new()
+	c.top_radius = rt
+	c.bottom_radius = rb
+	c.height = h
+	c.radial_segments = segs
+	c.rings = 1
+	return add_mesh(c, mat, x, y, z, parent)
+
+## Gable roof: ridge along x, w long, h tall, d deep; y is the eaves height.
+func prism(w: float, h: float, d: float, mat, x: float, y: float, z: float, parent: Node = null) -> MeshInstance3D:
+	var p := PrismMesh.new()
+	p.size = Vector3(d, h, w)
+	var mi := add_mesh(p, mat, x, y + h / 2.0, z, parent)
+	mi.rotation.y = PI / 2.0
+	return mi
+
+func group(x: float, z: float, parent: Node = null) -> Node3D:
+	var g := Node3D.new()
+	g.position = Vector3(x, 0, z)
+	(parent if parent else self).add_child(g)
+	return g
+
+## Instance one of the exported .gltf models in godot/models.
+func model(file: String, x: float, z: float, rot := 0.0, scl := Vector3.ONE) -> Node3D:
+	if not _models.has(file):
+		_models[file] = load("res://models/%s.gltf" % file)
+	var n: Node3D = _models[file].instantiate()
+	n.position = Vector3(x, 0, z)
+	n.rotation.y = rot
+	n.scale = scl
+	add_child(n)
+	_upgrade(n)
+	return n
+
+## Scanned CC0 models in godot/assets (Poly Haven, reduced in Blender).
+## Leaf materials get their RGBA texture (alpha cut-out, both sides lit).
+var _scan := {}
+var _leaf_mats := {}
+func scan(file: String, x: float, z: float, rot := 0.0, scl := 1.0, parent: Node = null) -> Node3D:
+	if not _scan.has(file):
+		var path := "res://assets/%s.gltf" % file
+		if not ResourceLoader.exists(path):
+			path = "res://assets/%s.glb" % file
+		_scan[file] = load(path)
+	var n: Node3D = _scan[file].instantiate()
+	n.position = Vector3(x, 0, z)
+	n.rotation.y = rot
+	n.scale = Vector3.ONE * scl
+	(parent if parent else self).add_child(n)
+	for mi in meshes_of(n):
+		_fix_leaves(mi.mesh)
+	return n
+
+func _fix_leaves(mesh: Mesh) -> void:
+	for s in mesh.get_surface_count():
+		var m = mesh.surface_get_material(s)
+		if not (m is BaseMaterial3D):
+			continue
+		var id: String = m.resource_name.get_slice(".", 0).trim_suffix("_leaves").trim_suffix("_twigs")
+		var tex := "res://assets/tex/%s_leaf_rgba.png" % id
+		var leafy: bool = m.resource_name.contains("_leaves") or m.resource_name.contains("_twigs") or id in ["fern_02", "grass_medium_02", "shrub_02", "shrub_03", "weed_plant_02"]
+		if not leafy or not ResourceLoader.exists(tex):
+			continue
+		if not _leaf_mats.has(m.resource_name):
+			var l: StandardMaterial3D = m.duplicate()
+			l.albedo_texture = load(tex)
+			l.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+			l.alpha_scissor_threshold = 0.22   # low, so far-away (mipmapped) leaves don't vanish
+			l.cull_mode = BaseMaterial3D.CULL_DISABLED
+			l.backlight_enabled = true
+			l.backlight = Color(0.25, 0.3, 0.12)
+			l.resource_name = m.resource_name
+			_leaf_mats[m.resource_name] = l
+		mesh.surface_set_material(s, _leaf_mats[m.resource_name])
+
+## The first mesh of a scanned model, with the node transform it sits under.
+func scan_mesh(file: String) -> Array:
+	var n := scan(file, 0, 0)
+	var mi: MeshInstance3D = meshes_of(n)[0]
+	var xf := Transform3D.IDENTITY
+	var p: Node = mi
+	while p != n:
+		xf = (p as Node3D).transform * xf
+		p = p.get_parent()
+	n.queue_free()
+	remove_child(n)
+	return [mi.mesh, xf]
+
+## A copy of a mesh without its leaf surfaces (bare dead trees).
+func bare(mesh: Mesh) -> ArrayMesh:
+	var out := ArrayMesh.new()
+	for s in mesh.get_surface_count():
+		var m = mesh.surface_get_material(s)
+		if m and (m.resource_name.contains("leaves") or m.resource_name.contains("twig")):
+			continue
+		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, mesh.surface_get_arrays(s))
+		out.surface_set_material(out.get_surface_count() - 1, m)
+	return out
+
+## Ground plants in 32 m chunks that are only drawn near the camera.
+func _scatter(file: String, spots: Array, view := 60.0, shadows := false, chunk := 32.0) -> void:
+	var ms: Array = scan_mesh(file)
+	var chunks := {}
+	for s in spots:
+		var k := Vector2i(floori(s[0] / chunk), floori(s[1] / chunk))
+		if not chunks.has(k):
+			chunks[k] = []
+		chunks[k].append(s)
+	for k in chunks:
+		var list: Array = chunks[k]
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = ms[0]
+		mm.instance_count = list.size()
+		for i in list.size():
+			var s: Array = list[i]
+			mm.set_instance_transform(i, Transform3D(Basis(Vector3.UP, s[3]).scaled(Vector3.ONE * s[2]), Vector3(s[0], s[4] if s.size() > 4 else 0.0, s[1])) * ms[1])
+		var mmi := MultiMeshInstance3D.new()
+		mmi.multimesh = mm
+		mmi.visibility_range_end = view
+		mmi.visibility_range_end_margin = 6
+		if not shadows:
+			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(mmi)
+
+static func meshes_of(n: Node, out: Array = []) -> Array:
+	if n is MeshInstance3D:
+		out.append(n)
+	for c in n.get_children():
+		meshes_of(c, out)
+	return out
+
+static func _close(a: Color, b: Color) -> bool:
+	return absf(a.r - b.r) < 0.02 and absf(a.g - b.g) < 0.02 and absf(a.b - b.b) < 0.02
+
+## Meshes in a model whose base color is `h` (checks both sRGB and linear, whichever the importer kept).
+static func meshes_colored(n: Node, h: int) -> Array:
+	var want := hx(h)
+	var out := []
+	for mi in meshes_of(n):
+		var m = mi.get_active_material(0)
+		if m is BaseMaterial3D and (_close(m.albedo_color, want) or _close(m.albedo_color, want.srgb_to_linear())):
+			out.append(mi)
+	return out
+
+static func recolor(n: Node, from_h: int, mat: Material) -> void:
+	for mi in meshes_colored(n, from_h):
+		mi.material_override = mat
+
+## Photo texture from godot/textures (CC0, Poly Haven): colour + normal + roughness, mapped in world metres.
+func pbr(id: String, scale := 0.5, tint := Color.WHITE) -> StandardMaterial3D:
+	var k := "pbr_%s_%f_%s" % [id, scale, tint.to_html()]
+	if _mats.has(k):
+		return _mats[k]
+	var m := StandardMaterial3D.new()
+	m.albedo_texture = load("res://textures/%s_diff.jpg" % id)
+	m.albedo_color = tint
+	m.normal_enabled = true
+	m.normal_texture = load("res://textures/%s_nor.jpg" % id)
+	m.roughness_texture = load("res://textures/%s_rough.jpg" % id)
+	m.roughness = 1.0
+	m.metallic_specular = 0.35
+	m.uv1_triplanar = true
+	m.uv1_world_triplanar = true
+	m.uv1_scale = Vector3.ONE * scale
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	_mats[k] = m
+	return m
+
+## The exported models carry small drawn textures (siding, shingles, planks). Swap each for a photo texture.
+var _tex_class := {}
+func _upgrade(n: Node) -> void:
+	for mi in meshes_of(n):
+		var m = mi.get_active_material(0)
+		if not (m is BaseMaterial3D):
+			continue
+		if m.albedo_texture == null:
+			if m.shading_mode == BaseMaterial3D.SHADING_MODE_PER_PIXEL:
+				var c: BaseMaterial3D = m.duplicate()
+				c.metallic_specular = 0.3
+				mi.material_override = c
+			continue
+		var rid = m.albedo_texture.get_rid()
+		if not _tex_class.has(rid):
+			_tex_class[rid] = _classify(m.albedo_texture)
+		mi.material_override = _tex_class[rid]
+
+func _classify(tex: Texture2D) -> Material:
+	var img := tex.get_image()
+	if img == null:
+		return pbr("weathered_brown_planks", 0.5)
+	img = img.duplicate()
+	if img.is_compressed():
+		img.decompress()
+	img.resize(1, 1, Image.INTERPOLATE_BILINEAR)
+	var avg := img.get_pixel(0, 0)
+	var looks := [
+		[Color("e9e3d3"), "weathered_plank_siding", 0.45, Color(1.0, 0.97, 0.92)],   # house siding
+		[Color("8a5a48"), "grey_roof_tiles", 0.5, Color(0.95, 0.68, 0.58)],          # house roof
+		[Color("7a3a30"), "grey_roof_tiles", 0.5, Color(0.72, 0.5, 0.45)],           # barn roof
+		[Color("a8332b"), "weathered_plank_siding", 0.45, Color(0.78, 0.22, 0.17)],  # red barn
+		[Color("8a6a45"), "weathered_brown_planks", 0.5, Color(1, 1, 1)],            # planks, fences
+		[Color("9a9284"), "weathered_plank_siding", 0.45, Color(0.58, 0.55, 0.5)],   # ruined house
+	]
+	var best: Array = looks[4]
+	var bd := 1e9
+	for l in looks:
+		var c: Color = l[0]
+		var d := Vector3(c.r - avg.r, c.g - avg.g, c.b - avg.b).length()
+		if d < bd:
+			bd = d
+			best = l
+	return pbr(best[1], best[2], best[3])
+
+func planks(base: Color, line: Color, size := 128) -> ImageTexture:
+	var img := Image.create(size, size, false, Image.FORMAT_RGB8)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = int(base.r * 1000.0)
+	for x0 in range(0, size, 16):
+		var shade := base.darkened(rng.randf() * 0.12)
+		for x in range(x0, x0 + 16):
+			for y in size:
+				var c := line if x - x0 < 2 else shade
+				img.set_pixel(x, y, c.lightened(rng.randf() * 0.05))
+	return ImageTexture.create_from_image(img)
+
+# ---------- colliders ----------
+func _cells(x0: float, z0: float, x1: float, z1: float) -> Array:
+	var out := []
+	for gx in range(floori(x0 / CELL), floori(x1 / CELL) + 1):
+		for gz in range(floori(z0 / CELL), floori(z1 / CELL) + 1):
+			out.append(Vector2i(gx, gz))
+	return out
+
+func add_col(cx: float, cz: float, w: float, d: float) -> Col:
+	var c := Col.new()
+	c.x0 = cx - w / 2.0
+	c.x1 = cx + w / 2.0
+	c.z0 = cz - d / 2.0
+	c.z1 = cz + d / 2.0
+	c.cx = cx
+	c.cz = cz
+	colliders.append(c)
+	for k in _cells(c.x0, c.z0, c.x1, c.z1):
+		if not grid.has(k):
+			grid[k] = []
+		grid[k].append(c)
+	return c
+
+## Colliders overlapping the rectangle (may repeat).
+func cols_in(x0: float, z0: float, x1: float, z1: float) -> Array:
+	var out := []
+	for k in _cells(x0, z0, x1, z1):
+		if grid.has(k):
+			out.append_array(grid[k])
+	return out
+
+func any_col_overlaps(x0: float, z0: float, x1: float, z1: float, skip_fences: bool) -> bool:
+	for c in cols_in(x0, z0, x1, z1):
+		if c.on and not (skip_fences and c.fence) and c.x0 < x1 and c.x1 > x0 and c.z0 < z1 and c.z1 > z0:
+			return true
+	return false
+
+## Push e (anything with x and z) out of boxes. Fences block zombies only, walls block both.
+func collide(e: Object, r: float, zombie := false) -> Col:
+	var hit: Col = null
+	for c in cols_in(e.x - r, e.z - r, e.x + r, e.z + r):
+		if not c.on or (c.fence and not c.wall and not zombie):
+			continue
+		if e.x < c.x0 - r or e.x > c.x1 + r or e.z < c.z0 - r or e.z > c.z1 + r:
+			continue
+		var nx := clampf(e.x, c.x0, c.x1)
+		var nz := clampf(e.z, c.z0, c.z1)
+		var dx: float = e.x - nx
+		var dz: float = e.z - nz
+		var d2 := dx * dx + dz * dz
+		if d2 >= r * r:
+			continue
+		if d2 > 1e-6:
+			var d := sqrt(d2)
+			e.x += dx / d * (r - d)
+			e.z += dz / d * (r - d)
+		else:
+			var l: float = e.x - c.x0
+			var rr: float = c.x1 - e.x
+			var t: float = e.z - c.z0
+			var b: float = c.z1 - e.z
+			var m := minf(minf(l, rr), minf(t, b))
+			if m == l: e.x = c.x0 - r
+			elif m == rr: e.x = c.x1 + r
+			elif m == t: e.z = c.z0 - r
+			else: e.z = c.z1 + r
+		hit = c
+	var ld := lake_d(e.x, e.z) + 1.5     # don't walk into the lake
+	if ld < 0.0:
+		var dx: float = e.x - LAKE.x
+		var dz: float = e.z - LAKE.y
+		var d := sqrt(dx * dx + dz * dz)
+		e.x -= dx / d * ld
+		e.z -= dz / d * ld
+	e.x = clampf(e.x, -195, 195)
+	e.z = clampf(e.z, -195, 195)
+	return hit
+
+# ---------- fences: 4 m segments on a grid, lines on even metres ----------
+static func snap_fence(x: float, z: float, horiz: bool) -> Vector2:
+	if horiz:
+		return Vector2(floorf(x / 4.0) * 4.0 + 2.0, roundf(z / 2.0) * 2.0)
+	return Vector2(roundf(x / 2.0) * 2.0, floorf(z / 4.0) * 4.0 + 2.0)
+
+func fence_at(cx: float, cz: float, horiz: bool) -> bool:
+	for f in fences:
+		if f.on and f.cx == cx and f.cz == cz and f.horiz == horiz:
+			return true
+	return false
+
+func fence_seg(x0: float, z0: float, x1: float, z1: float, wall := false) -> Col:
+	var horiz := z0 == z1
+	var ln := Vector2(x1 - x0, z1 - z0).length()
+	var cx := (x0 + x1) / 2.0
+	var cz := (z0 + z1) / 2.0
+	var g := model("wall" if wall else "fence", cx, cz, 0.0 if horiz else PI / 2.0, Vector3(ln / 4.0, 1, 1))
+	var c := add_col(cx, cz, ln if horiz else 0.35, 0.35 if horiz else ln)
+	c.fence = g
+	c.wall = wall
+	c.horiz = horiz
+	fences.append(c)
+	return c
+
+func gaps_closed() -> int:
+	var n := 0
+	for g in gaps:
+		if fence_at(g.cx, g.cz, g.horiz):
+			n += 1
+	return n
+
+# ---------- build the world ----------
+func build() -> void:
+	M.wood = pbr("weathered_brown_planks", 0.5)
+	M.soil = pbr("farm_soil", 0.4)
+	M.glass = StandardMaterial3D.new()
+	M.glass.albedo_color = hx(0x9ec3d6)
+	M.glass.roughness = 0.15
+	M.glass.metallic = 0.3
+	M.dark = std(0x1a1a1a, 0.6)
+	_ground()
+	_farm()
+	_houses()
+	_fences()
+	_wasteland()
+	_nature()
+	_hill_forest()
+	_story_props()
+
+const NOISE := """
+float h21(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
+float vn(vec2 p){vec2 i=floor(p);vec2 f=fract(p);f=f*f*(3.0-2.0*f);return mix(mix(h21(i),h21(i+vec2(1.0,0.0)),f.x),mix(h21(i+vec2(0.0,1.0)),h21(i+1.0),f.x),f.y);}
+float fbm(vec2 p){float v=0.0;float a=0.5;for(int i=0;i<5;i++){v+=a*vn(p);p*=2.03;a*=0.5;}return v;}
+float lakeD(vec2 p){vec2 d=p-vec2(85.0,70.0);float a=atan(d.y,d.x);return length(d)-(28.0+4.0*sin(3.0*a)+3.0*sin(5.0*a+1.0));}
+"""
+
+func _ground() -> void:
+	var gs := Shader.new()
+	gs.code = """shader_type spatial;
+uniform sampler2D grass_c : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D grass_n : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D grass_r : hint_roughness_r, filter_linear_mipmap, repeat_enable;
+uniform sampler2D dirt_c : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D dirt_n : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D dirt_r : hint_roughness_r, filter_linear_mipmap, repeat_enable;
+uniform sampler2D sand_c : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D sand_n : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+varying vec3 vW;
+""" + NOISE + """
+void vertex(){ vW=(MODEL_MATRIX*vec4(VERTEX,1.0)).xyz; }
+void fragment(){
+	vec2 p=vW.xz;
+	float n=fbm(p*0.05); float n2=fbm(p*0.13+7.0);
+	// grass at two scales so the photo doesn't visibly repeat
+	vec2 ug=p/3.2; vec2 ug2=p/9.7+vec2(0.37,0.71);
+	vec3 gc=mix(texture(grass_c,ug).rgb,texture(grass_c,ug2).rgb,0.4+0.3*vn(p*0.2));
+	gc*=mix(vec3(1.0),vec3(0.9,0.97,0.78),smoothstep(0.35,0.62,n));
+	gc*=mix(vec3(1.0),vec3(1.08,1.02,0.8),smoothstep(0.5,0.72,n2)*0.6);   // dry yellow patches
+	gc*=vec3(0.86,0.96,0.6);   // dry, untended olive grass
+	float fd=smoothstep(12.0,70.0,length(vW-CAMERA_POSITION_WORLD));   // calm the photo detail far away
+	gc=mix(gc,textureLod(grass_c,ug,11.0).rgb*vec3(0.86,0.96,0.6)*(0.9+0.2*n),fd*0.75);
+	vec3 gn=mix(texture(grass_n,ug).rgb,vec3(0.5,0.5,1.0),fd*0.6); float gr=texture(grass_r,ug).r;
+	vec2 ud=p/3.0;
+	vec3 dc=texture(dirt_c,ud).rgb*vec3(1.3,1.15,0.95); vec3 dn=texture(dirt_n,ud).rgb; float dr=texture(dirt_r,ud).r;
+	dc=mix(dc,textureLod(dirt_c,ud,11.0).rgb*vec3(1.3,1.15,0.95),fd*0.6);
+	vec2 us=p/2.5;
+	vec3 sc=texture(sand_c,us).rgb; vec3 sn=texture(sand_n,us).rgb;
+	float dm=smoothstep(0.6,0.72,fbm(p*0.08+21.0))*(0.6+0.4*vn(p*0.9));
+	float rd=min(abs(p.x),abs(p.y))+(vn(p*0.7)-0.5)*1.4;
+	float road=1.0-smoothstep(2.3,3.3,rd);
+	float edge=vn(p*1.7)*0.35;   // ragged grass edge
+	float wd=clamp(smoothstep(0.15+edge,0.65+edge,dm*0.85+road),0.0,1.0);
+	float rut=smoothstep(0.25,0.0,abs(abs(min(abs(p.x),abs(p.y)))-1.0)-0.15)*road;
+	vec3 c=mix(gc,dc*(1.0-rut*0.18),wd);
+	vec3 nm=mix(gn,dn,wd); float rg=mix(gr,dr,wd);
+	float ld=lakeD(p);
+	float shore=(1.0-smoothstep(0.0,6.0+edge*6.0,ld))*(1.0-road);
+	c=mix(c,sc,shore); nm=mix(nm,sn,shore);
+	float wet=1.0-smoothstep(-1.0,1.5,ld);
+	c=mix(c,sc*0.5,wet); rg=mix(rg,0.35,wet);
+	float farm=1.0-smoothstep(38.0,41.0,max(abs(p.x),abs(p.y)));
+	c*=mix(vec3(1.0),vec3(0.95,1.03,0.92),farm*0.5);
+	// far hills: dense dark woods seen from a distance, with a few clearings
+	float hill=smoothstep(215.0,300.0,length(p));
+	float canopy=smoothstep(0.38,0.5,fbm(p*0.02+3.0))*(0.75+0.25*vn(p*0.4));
+	vec3 woods=vec3(0.13,0.17,0.08)*(0.7+0.6*vn(p*0.15))*(0.8+0.4*vn(p*1.3));
+	float rdh=1.0-smoothstep(5.0,8.0,min(abs(p.x),abs(p.y)));
+	c=mix(c,woods,hill*canopy*(1.0-rdh)); rg=mix(rg,0.9,hill*canopy);
+	ALBEDO=c; NORMAL_MAP=nm; ROUGHNESS=rg; SPECULAR=0.2+0.3*wet;
+}
+"""
+	var gm := ShaderMaterial.new()
+	gm.shader = gs
+	for k in [["grass", "leafy_grass"], ["dirt", "dirt"], ["sand", "coast_sand_01"]]:
+		gm.set_shader_parameter(k[0] + "_c", load("res://textures/%s_diff.jpg" % k[1]))
+		gm.set_shader_parameter(k[0] + "_n", load("res://textures/%s_nor.jpg" % k[1]))
+		if k[0] != "sand":
+			gm.set_shader_parameter(k[0] + "_r", load("res://textures/%s_rough.jpg" % k[1]))
+	# baked by tools/bake_world.gd; built here only if the baked file is missing
+	var tm: Mesh = load("res://baked/terrain.res") if ResourceLoader.exists("res://baked/terrain.res") else _terrain_mesh()
+	add_mesh(tm, gm, 0, 0, 0)
+
+	var ws := Shader.new()
+	ws.code = """shader_type spatial;
+render_mode blend_mix, depth_draw_always, cull_disabled;
+varying vec3 vW;
+""" + NOISE + """
+float wav(vec2 p, float t){ return vn(p*0.9+vec2(t*0.35,t*0.2))*0.6+vn(p*2.3-vec2(t*0.5,-t*0.3))*0.3+vn(p*6.0+vec2(t,t*0.7))*0.1; }
+void vertex(){ vW=(MODEL_MATRIX*vec4(VERTEX,1.0)).xyz; }
+void fragment(){
+	float t=TIME;
+	float d=lakeD(vW.xz); if(d>0.0) discard;
+	float depth=clamp(-d/14.0,0.0,1.0);
+	vec2 p=vW.xz; float e=0.08;
+	float h=wav(p,t);
+	vec2 g=vec2(wav(p+vec2(e,0.0),t)-h, wav(p+vec2(0.0,e),t)-h)/e;
+	NORMAL_MAP=normalize(vec3(-g.x*0.35,-g.y*0.35,1.0))*0.5+0.5;
+	vec3 c=mix(vec3(0.05,0.16,0.15),vec3(0.015,0.06,0.09),depth);
+	float foam=(1.0-smoothstep(0.0,1.2,-d+sin(t*1.5+vW.x*0.3)*0.3))*smoothstep(0.35,0.6,vn(p*3.0+t*0.4));
+	ALBEDO=mix(c,vec3(0.85,0.88,0.86),foam);
+	ROUGHNESS=mix(0.03,0.6,foam); METALLIC=0.0; SPECULAR=0.6;
+	ALPHA=clamp(mix(0.72,0.97,depth)+foam,0.0,1.0);
+}
+"""
+	var wm := ShaderMaterial.new()
+	wm.shader = ws
+	var wp := PlaneMesh.new()
+	wp.size = Vector2(90, 90)
+	add_mesh(wp, wm, LAKE.x, 0.06, LAKE.y)
+
+## The valley floor is flat (everything in the game stands at y = 0); outside 195 m the
+## ground rises into wooded hills that close the horizon.
+var _hn: FastNoiseLite
+func terrain_h(x: float, z: float) -> float:
+	if not _hn:
+		_hn = FastNoiseLite.new()
+		_hn.seed = 9
+		_hn.frequency = 0.0035
+		_hn.fractal_octaves = 4
+	var r := Vector2(x, z).length()
+	if r < 195:
+		return 0.0
+	var k := smoothstep(195.0, 340.0, r)
+	return k * k * (14.0 + 70.0 * (_hn.get_noise_2d(x, z) * 0.5 + 0.5)) + smoothstep(500.0, 900.0, r) * 60.0
+
+func _terrain_mesh() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var half := 900.0
+	var step := 7.5
+	var n := int(half * 2 / step)
+	for iz in n + 1:
+		for ix in n + 1:
+			var x := -half + ix * step
+			var z := -half + iz * step
+			st.set_uv(Vector2(x, z))
+			st.add_vertex(Vector3(x, terrain_h(x, z), z))
+	for iz in n:
+		for ix in n:
+			var a := iz * (n + 1) + ix
+			st.add_index(a); st.add_index(a + 1); st.add_index(a + n + 1)
+			st.add_index(a + 1); st.add_index(a + n + 2); st.add_index(a + n + 1)
+	st.generate_normals()
+	st.generate_tangents()
+	return st.commit()
+
+## Forest on the hills: scanned trees, drawn only out to the fog.
+func _hill_forest() -> void:
+	terrain_h(0, 0)   # makes sure the hill noise exists (the terrain itself may come from the baked file)
+	var R := RandomNumberGenerator.new()
+	R.seed = 21
+	var spots := [[], []]
+	var tries := 0
+	while tries < 20000 and spots[0].size() + spots[1].size() < 900:
+		tries += 1
+		var a := R.randf() * TAU
+		var r := 203.0 + pow(R.randf(), 1.6) * 140.0
+		var x := cos(a) * r
+		var z := sin(a) * r
+		if absf(x) < 8 or absf(z) < 8:   # roads run out through the hills
+			continue
+		if _hn.get_noise_2d(x * 3.0, z * 3.0) < -0.25:   # clearings
+			continue
+		var kind := 1 if R.randf() < 0.3 else 0
+		spots[kind].append([x, z, (1.4 + R.randf() * 0.9) * (1.0 if kind == 0 else 1.2), R.randf() * TAU, terrain_h(x, z) - 0.3])
+	_scatter("tree_small_02", spots[0], 420, true, 60.0)
+	_scatter("island_tree_02", spots[1], 420, true, 60.0)
+
+func _farm() -> void:
+	model("house", 12, 8)
+	add_col(12, 8, 10, 8)
+	var barn := model("barn", 18, -22)
+	for n in barn.find_children("*", "Node3D", true, false):
+		if not (n is MeshInstance3D) and n.get_child_count() >= 5:
+			barn_door = n
+	barn_opening = box(3.8, 3.2, 0.05, 0x050403, 18, 1.6, -22 + 5.04)
+	barn_opening.visible = false
+	add_col(18, -22, 12, 10)
+	# silo
+	cyl(2.5, 2.5, 9, 20, std(0xb4b4ac, 0.5), 27.5, 4.5, -23)
+	var dome := SphereMesh.new()
+	dome.radius = 2.5
+	dome.height = 2.5
+	dome.is_hemisphere = true
+	add_mesh(dome, std(0x9a9a92, 0.4), 27.5, 9, -23)
+	add_col(27.5, -23, 5, 5)
+	# coop + chicken pen
+	box(5, 2.2, 4, M.wood, -22, 1.1, -22)
+	prism(5.6, 1.4, 4.6, 0x5a4030, -22, 2.2, -22)
+	add_col(-22, -22, 5, 4)
+	for s in [[-29, -18, -15, -18], [-29, -8, -15, -8], [-29, -18, -29, -8], [-15, -18, -15, -13]]:
+		var h: bool = s[1] == s[3]
+		var l := Vector2(s[2] - s[0], s[3] - s[1]).length()
+		box(l if h else 0.06, 0.5, 0.06 if h else l, 0xc8b48a, (s[0] + s[2]) / 2.0, 0.3, (s[1] + s[3]) / 2.0)
+	# well
+	cyl(1, 1.1, 0.9, 16, 0x8a8a82, -6, 0.45, 8)
+	var wellw := std(0x1e3a48, 0.1)
+	cyl(0.75, 0.75, 0.05, 16, wellw, -6, 0.88, 8)
+	for s in [-1, 1]:
+		box(0.15, 2, 0.15, M.wood, -6 + s * 0.95, 1, 8)
+	prism(2.4, 0.7, 1.6, 0x5a4030, -6, 2, 8)
+	add_col(-6, 8, 2.2, 2.2)
+	# generator
+	gen = group(-9, 3)
+	scan("portable_generator", 0, 0, PI, 1.6, gen)
+	scan("metal_jerrycan", 1.3, 0.2, 0.4, 1.0)
+	scan("metal_jerrycan", -7.4, 3.5, 2.0)
+	add_col(-9, 3, 1.5, 1)
+	# farmyard clutter
+	scan("wooden_barrels_01", 25.5, -15.5, 0.3, 0.7)
+	scan("wooden_crate_01", 11.5, -16.2, 0.2)
+	scan("wooden_crate_01", 12.3, -16.0, 1.4)
+	scan("old_military_crate", -20, -17.6, 0.1, 0.8)
+	scan("barrel_03", 7, 12.6, 0)
+	scan("barrel_03", 7.7, 12.9, 1.0)
+	scan("propane_tank", 17.6, 12.4, 0)
+	scan("covered_car", -104, -6, 1.2)
+	add_col(-104, -6, 4.2, 4.2)
+	# tractor
+	var tr := group(26, -8)
+	box(1.4, 1, 3, std(0x3f7a3a, 0.5), 0, 1.1, 0.2, tr)
+	box(1.3, 1.4, 1.2, std(0x3f7a3a, 0.5), 0, 2, -0.8, tr)
+	for s in [-1, 1]:
+		cyl(0.85, 0.85, 0.5, 16, M.dark, s * 0.95, 0.85, -0.9, tr).rotation.z = PI / 2.0
+		cyl(0.45, 0.45, 0.35, 14, M.dark, s * 0.8, 0.45, 1.3, tr).rotation.z = PI / 2.0
+	add_col(26, -8, 2.4, 4)
+	# crop fields
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 11
+	var dirt: Material = M.soil
+	for side in [-1, 1]:
+		var z := 18.0
+		while z <= 36.0:
+			box(30, 0.06, 1.3, dirt, side * 21, 0.03, z)
+			var x := 7.0
+			while x <= 35.0:
+				crops.append({x = side * x + rng.randf_range(-0.1, 0.1), z = z + rng.randf_range(-0.1, 0.1), s = rng.randf_range(0.7, 1.2), r = rng.randf_range(0, 6), gone = false})
+				x += 1.1
+			z += 2.2
+	crop_mm = _multi(_plant_mesh(), _wind_mat(), crops.size())
+	for i in crops.size():
+		var c: Dictionary = crops[i]
+		crop_mm.set_instance_transform(i, Transform3D(Basis(Vector3.UP, c.r).scaled(Vector3.ONE * c.s), Vector3(c.x, 0.05, c.z)))
+		crop_mm.set_instance_color(i, (hx(0xb4c24a) if rng.randf() < 0.2 else hx(0x6aa43a)).srgb_to_linear())
+	# Patel farm (abandoned, west)
+	model("house_ruined", -112, 2)
+	add_col(-112, 2, 10, 8)
+	model("barn", -124, 14, 0, Vector3(8.0 / 12.0, 0.82, 0.8))
+	add_col(-124, 14, 8, 8)
+	var patel := _pickup(-100, 16, 0x4a6a8a, 0)
+	truck_light_mat = unlit(hx(0x666655))
+	for mi in meshes_colored(patel, 0x666655):
+		mi.material_override = truck_light_mat
+	_pickup(2, 62, 0x8a2a22, 0)
+	_pickup(-62, -1.5, 0xd8d8d0, PI / 2.0)
+	cars = [{x = 2.0, z = 62.0, done = false}, {x = -62.0, z = -1.5, done = false}]
+	for i in 6:
+		box(4, 0.12, 0.1, M.wood, PF.x + 8 + i * 4, 0.5 + (i % 2) * 0.3, PF.y - 12).rotation.z = rng.randf_range(-0.3, 0.3)
+
+func _pickup(x: float, z: float, color: int, rot: float) -> Node3D:
+	var g := model("pickup_truck", x, z, rot)
+	var paint := StandardMaterial3D.new()   # car paint: a little metallic, glossy
+	paint.albedo_color = hx(color)
+	paint.metallic = 0.45
+	paint.roughness = 0.38
+	recolor(g, 0x8a2a22, paint)
+	add_col(x, z, 4.8 if rot else 2.2, 2.2 if rot else 4.8)
+	return g
+
+func _houses() -> void:
+	houses = [
+		{name = "Sharma house", x = 64, z = -16}, {name = "Verma house", x = 132, z = 12}, {name = "roadside shack", x = -16, z = 96},
+		{name = "old school", x = 16, z = -126}, {name = "Singh farmhouse", x = -152, z = -14}, {name = "hill cottage", x = 112, z = -112},
+		{name = "burnt house", x = -100, z = -104}, {name = "lake house", x = 34, z = 136}, {name = "Gill house", x = -122, z = 112},
+		{name = "Patel house", x = -112, z = 2, d = 8, built = true},
+	]
+	var lr := RandomNumberGenerator.new()
+	lr.seed = 42
+	for h in houses:
+		if not h.has("built"):
+			h.damaged = lr.randf() < 0.5
+			scan("new/house_village_02_damaged" if h.damaged else "new/house_village_01", h.x, h.z)
+			add_col(h.x, h.z, 8, 7)
+		h.door = Vector2(h.x, h.z + h.get("d", 7) / 2.0 + 1.3)
+		h.loot = {water = 1 + lr.randi() % 3, food = lr.randi() % 3, med = 1 if lr.randf() < 0.35 else 0, ammo = 4 if lr.randf() < 0.3 else 0, scrap = 1 + lr.randi() % 3}
+		h.searched = false
+	houses[0].loot = {water = 3, food = 2, med = 0, ammo = 0, scrap = 2}   # the first house the story sends you to is never empty
+
+func _fences() -> void:
+	# open slots in the farm fence (gates + broken bits): the player must close these
+	var broken := ["-28,-40", "20,40", "-40,16", "40,-32"]
+	var gm := unlit(hx(0xffd84a), 0.28)
+	for t in range(-40, 40, 4):
+		for s in [[t, -40, t + 4, -40], [t, 40, t + 4, 40], [-40, t, -40, t + 4], [40, t, 40, t + 4]]:
+			var horiz: bool = s[1] == s[3]
+			var gate := t >= -4 and t < 4
+			if gate or broken.has("%d,%d" % [s[0], s[1]]):
+				var g := {cx = (s[0] + s[2]) / 2.0, cz = (s[1] + s[3]) / 2.0, horiz = horiz}
+				gaps.append(g)
+				if not gate:   # fallen boards
+					box(3.6 if horiz else 0.12, 0.1, 0.12 if horiz else 3.6, M.wood, g.cx + 0.4, 0.06, g.cz + 0.6).rotation.y = 0.3
+				var m := box(3.8 if horiz else 0.25, 1.1, 0.25 if horiz else 3.8, gm, g.cx, 0.55, g.cz)
+				m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				gap_marks.append(m)
+			else:
+				fence_seg(s[0], s[1], s[2], s[3])
+	assert(gaps.size() == 12, "fence gaps broken")
+	assert(snap_fence(-1.3, -40.6, true) == Vector2(-2, -40) and snap_fence(3.9, 0, true).x == 2 and snap_fence(-40.4, 17, false).y == 18, "fence grid broken")
+
+var stash: Array = []        # things to search: {name, x, z, loot, done}
+var keep_clear: Array = []   # [x, z, r]: no trees or bushes here (wasteland props)
+## The abandoned world: wrecks on the roads, an army checkpoint, a dhaba, and the
+## things people dropped when they ran (models made in Blender, godot/assets/new).
+func _wasteland() -> void:
+	var R := RandomNumberGenerator.new()
+	R.seed = 33
+	# wrecks: [model, x, z, rot, collider w, d]
+	for v in [["car_hatchback_rusted", 1.7, 74, 0.15, 2.0, 3.8], ["bus_burnt", -0.6, -150, 0.35, 4.5, 11],
+			["motorbike_fallen", -2.2, 112, 1.2, 0, 0], ["bicycle_old", 62, -2.4, 1.4, 0, 0],
+			["pickup_truck_abandoned", -150, 1.9, PI / 2.0 + 0.15, 4.9, 2.1], ["car_hatchback_rusted", 128, -1.8, -PI / 2.0 + 0.3, 3.8, 2.0],
+			["tractor_old", -96, 30, 2.4, 2.4, 3.5], ["car_hatchback_rusted", -2.0, -64, PI + 0.4, 2.0, 3.8]]:
+		var n := scan("new/" + v[0], v[1], v[2], v[3])
+		if v[0] == "car_hatchback_rusted":
+			var d := n.find_child("door_driver", true, false) as Node3D
+			if d: d.rotation.y = 0.6
+		if v[4] > 0:
+			add_col(v[1], v[2], v[4], v[5])
+		keep_clear.append([v[1], v[2], 6.0])
+	# army checkpoint on the south road: they left in a hurry
+	scan("new/police_checkpost_abandoned", 7, 172, -PI / 2.0)
+	add_col(7, 172, 4.4, 4.4)
+	for s in [[-3.4, 166, 0.1], [3.2, 165.6, -0.1], [-1.2, 178, 0.0]]:
+		scan("new/sandbag_wall", s[0], s[1], s[2])
+		add_col(s[0], s[1], 2.3, 0.6)
+	scan("new/barricade_wooden", 0.6, 168, 0.2)
+	scan("new/barricade_wooden", -6, 170, 1.4)
+	for i in 4:
+		scan("new/fence_barbed_wire", -8 - i * 3.9, 168.5 + i * 0.3, 0.05)
+	scan("new/tyre_pile", 10, 165, 0.7)
+	scan("new/scrap_metal_pile", 4, 178, 0.2)
+	keep_clear.append([0, 171, 16.0])
+	# dhaba by the north road, a water tower, a well and a hand pump
+	scan("new/shop_roadside", 9.5, -82, -PI / 2.0)
+	add_col(9.5, -82, 5.2, 5.2)
+	for s in [[6.2, -80.5, 2.6], [6.0, -83.6, 0.8]]:
+		scan("new/chair_plastic_white", s[0], s[1], s[2])
+	scan("new/trash_pile", 7, -86.5, 0.4)
+	keep_clear.append([9.5, -82, 9.0])
+	scan("new/water_tower_rusty", -58, 56, 0.5)
+	add_col(-58, 56, 4.7, 4.7)
+	keep_clear.append([-58, 56, 7.0])
+	scan("new/hand_pump_rusty", 58, -9, 0.3)
+	scan("new/haystack", -90, 22, 0.4)
+	scan("new/haystack", -86, 26, 2.0)
+	add_col(-90, 22, 2.2, 2.2)
+	add_col(-86, 26, 2.2, 2.2)
+	# leaning electric poles along both roads, wires long gone
+	var p := 50.0
+	while p < 195:
+		for s in [[4.6, p], [-4.6, -p], [p, -4.6], [-p, 4.6]]:
+			if R.randf() < 0.8:
+				var n := scan("new/electric_pole_leaning", s[0], s[1], R.randf() * TAU)
+				n.rotation.z = R.randf_range(-0.05, 0.05)
+		p += 34.0
+	for s in [[5.5, 52, 0.0], [-5.5, -52, PI], [52, -5.5, -PI / 2.0], [-52, 5.5, PI / 2.0]]:
+		scan("new/road_sign_bent", s[0], s[1], s[2])
+	# places worth searching (Hold E): glove boxes, the checkpoint, the dhaba, bags people left
+	var S := RandomNumberGenerator.new()
+	S.seed = 34
+	for v in [[1.7, 74], [-0.6, -150], [-150, 1.9], [128, -1.8], [-2.0, -64]]:
+		stash.append({name = "wreck", x = v[0] + 1.6, z = v[1], loot = {scrap = 1 + S.randi() % 2, cloth = S.randi() % 2, water = S.randi() % 2, food = 1 if S.randf() < 0.3 else 0}})
+	stash.append({name = "army checkpoint", x = 4.2, z = 172, loot = {ammo = 6, med = 1, cloth = 2, food = 1}})
+	scan("new/first_aid_kit", 4.6, 170.6, 0.4)
+	scan("new/backpack_worn", 3.8, 173.2, 1.8)
+	stash.append({name = "dhaba counter", x = 6.4, z = -82, loot = {food = 3, water = 2}})
+	scan("new/biscuit_packet", 6.9, -81.6, 0.3)
+	scan("new/water_bottle_plastic", 6.8, -82.4, 0)
+	stash.append({name = "jerry can", x = -55.5, z = 58, loot = {water = 3}})
+	scan("new/jerry_can_plastic", -55.5, 58, 0.6)
+	for h in houses:
+		if h.has("built"):
+			continue
+		var bag: String = ["backpack_worn", "trunk_metal_box", "rice_bag_small", "first_aid_kit"][S.randi() % 4]
+		var bx: float = h.x - 3.0 + S.randf() * 6.0
+		var bz: float = h.z + 5.2 + S.randf() * 1.5
+		if absf(bx - h.x) < 1.6: bx += 2.2
+		scan("new/" + bag, bx, bz, S.randf() * TAU)
+		var L := {food = S.randi() % 2, water = S.randi() % 2, cloth = 1 + S.randi() % 2, scrap = S.randi() % 2}
+		if bag == "first_aid_kit": L.med = 1
+		if bag == "rice_bag_small": L.food += 2
+		stash.append({name = bag.replace("_", " ").replace(" worn", "").replace(" small", ""), x = bx, z = bz, loot = L})
+	for s in stash:
+		s.done = false
+	# what people dropped outside their houses
+	var junk := ["trash_pile", "debris_bricks", "clothes_pile", "chair_plastic_white", "chair_wooden", "bed_charpai",
+			"matka_clay_pot", "sack_grain", "tyre_pile", "plank_stack", "mattress_rolled", "steel_utensils_set", "gas_cylinder_red", "shoes_pair"]
+	for h in houses:
+		if h.has("built"):
+			continue
+		for k in 5:
+			var side := R.randf_range(-1, 1)
+			var x: float = h.x + side * 5.5 + R.randf_range(-0.8, 0.8)
+			var z: float = h.z + 4.6 + R.randf_range(0.3, 3.5)
+			if absf(x - h.x) < 1.6:   # keep the doorway free
+				x += 2.0 * signf(side + 0.01)
+			scan("new/" + junk[R.randi() % junk.size()], x, z, R.randf() * TAU)
+		if R.randf() < 0.5:
+			scan("new/debris_bricks", h.x - 4.6, h.z - 2.0, R.randf() * TAU)
+		_decal("graffiti_decal_0%d" % (1 + R.randi() % 4), h.x + R.randf_range(-2.6, 2.6), 2.0, h.z + 3.84, Vector2(2.4, 1.2))
+		if R.randf() < 0.6:
+			_decal("blood_decal_0%d" % (1 + R.randi() % 4), h.x + R.randf_range(-1.8, 1.8), 1.0, h.z + 3.84, Vector2(1.2, 1.2))
+
+## A wall decal facing +Z (spray paint, blood). Only shows with the desktop renderer.
+func _decal(file: String, x: float, y: float, z: float, size: Vector2) -> void:
+	var d := Decal.new()
+	d.texture_albedo = load("res://assets/new/%s.png" % file)
+	d.size = Vector3(size.x, 0.6, size.y)
+	d.position = Vector3(x, y, z)
+	d.rotation.x = PI / 2.0
+	d.cull_mask = 1
+	add_child(d)
+
+func _clear(x: float, z: float) -> bool:
+	for k in keep_clear:
+		if Vector2(x - k[0], z - k[1]).length() < k[2]: return true
+	if (absf(x) < 46 and absf(z) < 46) or absf(x) < 6 or absf(z) < 6: return true
+	if Vector2(x, z).distance_to(PF) < 24 or Vector2(x, z + 62).length() < 24 or lake_d(x, z) < 6: return true
+	for h in houses:
+		if Vector2(x - h.x, z - h.z).length() < 13: return true
+	return false
+
+func _flat_mat(rough: float) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.vertex_color_use_as_albedo = true
+	m.vertex_color_is_srgb = true
+	m.roughness = rough
+	m.metallic_specular = 0.2
+	return m
+
+func _multi(mesh: Mesh, mat: Material, n: int, shadows := true) -> MultiMesh:
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	mm.mesh = mesh
+	mm.instance_count = n
+	var mmi := MultiMeshInstance3D.new()
+	mmi.multimesh = mm
+	mmi.material_override = mat
+	if not shadows:
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mmi)
+	return mm
+
+func _nature() -> void:
+	var R := RandomNumberGenerator.new()
+	R.seed = 7
+	# a few groves just outside the farm fence so the first wood run is short but still risky
+	var grove := [Vector2(-58, -26), Vector2(58, 22), Vector2(-24, 58), Vector2(30, -58)]
+	var canopy := []
+	var i := 0
+	while i < 2400 and trunks.size() < 360:
+		var x: float
+		var z: float
+		if i % 3 == 0:
+			var g: Vector2 = grove[(i / 3) % 4]
+			x = g.x + (R.randf() - 0.5) * 18
+			z = g.y + (R.randf() - 0.5) * 18
+		else:
+			x = (R.randf() - 0.5) * 390
+			z = (R.randf() - 0.5) * 390
+		i += 1
+		if _clear(x, z):
+			continue
+		var s := 0.8 + R.randf() * 0.6
+		var dead := R.randf() < 0.15
+		var tree := {x = x, z = z, s = s, sy = s * (1.6 if dead else 1.0), dead = dead, hp = 4, can = [], felled = false}
+		trunks.append(tree)
+		if not dead:
+			for k in 3:
+				tree.can.append(canopy.size())
+				canopy.append({x = x + (R.randf() - 0.5) * 1.6 * s, y = (3 + R.randf() * 1.2) * s, z = z + (R.randf() - 0.5) * 1.6 * s, s = s * (1.3 + R.randf() * 0.6), r = R.randf() * 6})
+		tree.col = add_col(x, z, 0.7 * s, 0.7 * s)
+	# real scanned trees: two broadleaf kinds, dead ones are the same trees without leaves
+	var kinds := [scan_mesh("tree_small_02"), scan_mesh("island_tree_02")]
+	var dead_mesh := bare(kinds[0][0])
+	for t in trunks:
+		var kind: int = 1 if R.randf() < 0.35 else 0
+		var mi := MeshInstance3D.new()
+		mi.mesh = dead_mesh if t.dead else kinds[kind][0]
+		var sc: float = t.s * (1.55 if kind == 0 else 1.75) * (1.15 if t.dead else 1.0)
+		mi.transform = Transform3D(Basis(Vector3.UP, R.randf() * TAU).scaled(Vector3.ONE * sc), Vector3(t.x, -0.18 if kind == 1 else 0.0, t.z)) * kinds[kind if not t.dead else 0][1]
+		mi.visibility_range_end = 260
+		mi.lod_bias = 1.0
+		add_child(mi)
+		t.node = mi
+		t.can = []
+	canopy.clear()
+	stump_mesh = scan_mesh("tree_stump_01")
+	# rocks
+	var rocks := []
+	for j in 120:
+		var x := (R.randf() - 0.5) * 380
+		var z := (R.randf() - 0.5) * 380
+		if not _clear(x, z):
+			rocks.append([x, z, 0.3 + R.randf() * 0.6, R.randf() * 6])
+	for v in 7:   # scanned mossy rocks, seven shapes
+		var part := []
+		for j in range(v, rocks.size(), 7):
+			var r: Array = rocks[j]
+			part.append([r[0], r[1], r[2] * 1.6, r[3]])
+		_scatter("rock_moss_set_02_%d" % v, part, 220, true)
+	# ground plants (only drawn near you): grass clumps, ferns and nettles by the trees, weeds, small shrubs
+	var plants := {grass = [], fern = [], nettle = [], weed = [], shrub = [], bush = [], logs = [], twigs = []}
+	var q := 0
+	while q < 40000 and plants.grass.size() < 14000:
+		q += 1
+		var x := (R.randf() - 0.5) * 300
+		var z := (R.randf() - 0.5) * 300
+		var in_farm := absf(x) < 39 and absf(z) < 39
+		if absf(x) < 4.5 or absf(z) < 4.5 or lake_d(x, z) < 2 or (in_farm and R.randf() < 0.85):
+			continue
+		if in_farm and (z > 15 and z < 38 and absf(x) > 5):   # crop rows
+			continue
+		plants.grass.append([x, z, 1.4 + R.randf() * 1.4, R.randf() * TAU])
+		var roll := R.randf()
+		if in_farm:
+			continue
+		if roll < 0.06: plants.weed.append([x + 1, z, 1.2 + R.randf(), R.randf() * TAU])
+		elif roll < 0.09: plants.shrub.append([x, z + 1, 2.0 + R.randf() * 1.5, R.randf() * TAU])
+		elif roll < 0.095 and not _clear(x, z): plants.bush.append([x, z, 0.6 + R.randf() * 0.4, R.randf() * TAU])
+		elif roll < 0.1 and not _clear(x, z): plants.logs.append([x, z, 0.9 + R.randf() * 0.5, R.randf() * TAU])
+		elif roll < 0.11: plants.twigs.append([x, z, 1.0 + R.randf() * 0.6, R.randf() * TAU])
+	for t in trunks:   # ferns and nettles at the foot of trees
+		for k in 3:
+			var a := R.randf() * TAU
+			var d := 1.2 + R.randf() * 3.0
+			var spot := [t.x + cos(a) * d, t.z + sin(a) * d, 1.0 + R.randf() * 0.8, R.randf() * TAU]
+			plants.fern.append(spot)
+	for v in 5:
+		_scatter("grass_medium_02_%d" % v, plants.grass.filter(func(s): return hash(s[0]) % 5 == v), 55)
+	for v in 4:
+		_scatter("fern_02_%d" % v, plants.fern.filter(func(s): return hash(s[1]) % 4 == v), 70)
+		_scatter("shrub_03_%d" % v, plants.shrub.filter(func(s): return hash(s[1]) % 4 == v), 60)
+	for v in 5:
+		_scatter("weed_plant_02_%d" % v, plants.weed.filter(func(s): return hash(s[1]) % 5 == v), 50)
+	_scatter("shrub_02", plants.bush, 160, true)
+	_scatter("dead_tree_trunk", plants.logs, 120, true)
+	_scatter("dry_branches_medium_01", plants.twigs, 50)
+
+## Grass and crops: vertex-coloured blades that bend in the wind.
+var _wind: ShaderMaterial
+func _wind_mat() -> ShaderMaterial:
+	if _wind:
+		return _wind
+	var ts := Shader.new()
+	ts.code = """shader_type spatial;
+render_mode cull_disabled;
+varying float vR;
+void vertex(){
+	vec3 o=MODEL_MATRIX[3].xyz;
+	float w=sin(TIME*1.8+o.x*0.35+o.z*0.25)*0.5+sin(TIME*3.1+o.x*0.9)*0.15;
+	VERTEX.xz+=vec2(w,w*0.5)*VERTEX.y*0.22;
+	NORMAL=vec3(0.0,1.0,0.0);
+	vR=fract(sin(dot(o.xz,vec2(12.9898,78.233)))*43758.5453);
+}
+void fragment(){
+	ALBEDO=COLOR.rgb*mix(0.8,1.15,vR)*vec3(1.0,1.0,0.9);
+	ROUGHNESS=0.8; SPECULAR=0.2;
+}
+"""
+	_wind = ShaderMaterial.new()
+	_wind.shader = ts
+	return _wind
+
+## A leafy crop plant: a rosette of broad, drooping leaves.
+func _plant_mesh() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var r := RandomNumberGenerator.new()
+	r.seed = 5
+	for i in 11:
+		var a := i * 2.4 + r.randf() * 0.4
+		var L := 0.28 + r.randf() * 0.18
+		var wd := 0.07 + r.randf() * 0.05
+		var up := 0.18 + r.randf() * 0.2 * (1.0 - i / 11.0)
+		var dir := Vector3(cos(a), 0, sin(a))
+		var side := Vector3(-dir.z, 0, dir.x)
+		var base := Vector3(0, 0.03, 0)
+		var mid := dir * L * 0.55 + Vector3(0, up, 0)
+		var tip := dir * L + Vector3(0, up * 0.6, 0)
+		var dark := Color(0.5, 0.62, 0.45)
+		var light := Color(1, 1, 1)
+		for v in [[base, dark], [mid + side * wd, light], [mid - side * wd, light], [mid + side * wd, light], [tip, light], [mid - side * wd, light]]:
+			st.set_color(v[1])
+			st.set_normal((Vector3.UP + dir * 0.3).normalized())
+			st.add_vertex(v[0])
+	return st.commit()
+
+func _tuft_mesh() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var r := RandomNumberGenerator.new()
+	r.seed = 3
+	for i in 11:
+		var a := r.randf() * TAU
+		var rr := r.randf() * 0.15
+		var h := 0.45 + r.randf() * 0.55
+		var w := 0.045
+		var lean := 0.15 + r.randf() * 0.35
+		var bx := cos(a) * rr
+		var bz := sin(a) * rr
+		var px := -sin(a) * w
+		var pz := cos(a) * w
+		var base := Color(0.2, 0.32, 0.08)
+		for v in [[bx - px, 0.0, bz - pz, base], [bx + px, 0.0, bz + pz, base], [bx + cos(a) * lean, h, bz + sin(a) * lean, Color(0.55, 0.72, 0.22)]]:
+			st.set_color(v[3])
+			st.set_normal(Vector3.UP)
+			st.add_vertex(Vector3(v[0], v[1], v[2]))
+	return st.commit()
+
+func _story_props() -> void:
+	var bm := CylinderMesh.new()
+	bm.top_radius = 0.5
+	bm.bottom_radius = 0.5
+	bm.height = 40
+	bm.radial_segments = 12
+	bm.cap_top = false
+	bm.cap_bottom = false
+	beacon = add_mesh(bm, unlit(hx(0xffd84a), 0.22), 0, 20, 0)
+	beacon.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var flare := group(FLARE.x, FLARE.y)
+	box(0.12, 0.6, 0.12, 0xc0392b, 0, 0.3, 0, flare)
+	flare_light = OmniLight3D.new()
+	flare_light.light_color = hx(0xff3020)
+	flare_light.omni_range = 40
+	flare_light.light_energy = 0
+	flare_light.position.y = 1.2
+	flare.add_child(flare_light)
+	heli = group(0, 0)
+	heli.visible = false
+	var hg := std(0x4a5a3a, 0.6)
+	box(2.6, 2, 5.5, hg, 0, 1.6, 0, heli)
+	box(2.2, 1.2, 1.4, M.glass, 0, 1.9, 2.6, heli)
+	box(0.5, 0.5, 5, hg, 0, 2, -5, heli)
+	box(0.1, 1.4, 0.8, hg, 0, 2.6, -7.3, heli)
+	for s in [-1, 1]:
+		box(0.12, 0.12, 5, M.dark, s * 1.2, 0.1, 0, heli)
+	rotor = Node3D.new()
+	rotor.position.y = 2.9
+	heli.add_child(rotor)
+	box(11, 0.06, 0.35, M.dark, 0, 0, 0, rotor)
+	box(0.35, 0.06, 11, M.dark, 0, 0, 0, rotor)
+	pickups = [{type = "med", x = -20, z = -19.5}, {type = "med", x = -108, z = 7.5}, {type = "ammo", x = -124, z = 19}, {type = "med", x = 21, z = 13.5}]
+	for pk in pickups:
+		pk.taken = false
+		pk.node = group(pk.x, pk.z)
+		if pk.type == "med":
+			scan("medical_box", 0, 0, 0.3, 1.3, pk.node)
+		else:
+			scan("ammo_box", 0, 0, 0.5, 2.2, pk.node)
+	# campfire lights made up front so placing a fire never hitches
+	for k in 3:
+		var l := OmniLight3D.new()
+		l.light_color = hx(0xff9040)
+		l.omni_range = 16
+		l.light_energy = 0
+		add_child(l)
+		fire_lights.append(l)
+
+# ---------- trees and crops ----------
+var stump_mesh: Array
+func fell_tree(t: Dictionary, animate := false, away := Vector2.ZERO) -> void:
+	t.felled = true
+	t.col.on = false
+	var st := MeshInstance3D.new()
+	st.mesh = stump_mesh[0]
+	st.transform = Transform3D(Basis(Vector3.UP, t.x).scaled(Vector3.ONE * t.s * 0.55), Vector3(t.x, -0.05, t.z)) * stump_mesh[1]
+	add_child(st)
+	var n: Node3D = t.node
+	if not animate or not is_inside_tree():
+		n.visible = false
+		return
+	# topple away from the player, bounce once, then sink out of sight
+	var dir := away.normalized() if away.length() > 0.01 else Vector2(1, 0)
+	var axis := Vector3(dir.y, 0, -dir.x)
+	var start := n.transform
+	var tw := create_tween()
+	tw.tween_method(func(k: float):
+		n.transform = Transform3D(Basis(axis, k * PI * 0.47), Vector3(t.x, 0, t.z)) * Transform3D(start.basis, Vector3.ZERO)
+		, 0.0, 1.0, 1.6).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.tween_interval(2.5)
+	tw.tween_property(n, "position:y", -3.0, 2.0)
+	tw.tween_callback(func(): n.visible = false)
+
+func crops_near(x: float, z: float, r := 1.6) -> Array:
+	var out := []
+	for c in crops:
+		if not c.gone and Vector2(c.x - x, c.z - z).length() < r:
+			out.append(c)
+	return out
+
+func harvest(list: Array) -> void:
+	for c in list:
+		c.gone = true
+		crop_mm.set_instance_transform(crops.find(c), Transform3D(Basis.from_scale(Vector3.ZERO), Vector3.ZERO))
+
+# ---------- characters (rigged models made in Blender, godot/assets/new) ----------
+## A rigged person. All movement comes from the baked clips in res://anim/human.tres
+## (made by tools/make_anims.gd); the game only picks which clip plays.
+class Human extends Node3D:
+	const LIB := preload("res://anim/human.tres")
+	var ap: AnimationPlayer
+	var prefix := "rohan_"
+	var cur := ""
+	var locked := false
+	var hold := false
+	func setup(body: Node3D, zombie: bool, P: Dictionary) -> void:
+		for k in ["legL", "legR", "armL", "armR"]:   # kept so old code that looks them up still works
+			var n := Node3D.new()
+			n.name = k
+			add_child(n)
+			P[k] = n
+		prefix = "zombie_" if zombie else "rohan_"
+		ap = AnimationPlayer.new()
+		body.add_child(ap)
+		ap.add_animation_library("", LIB)
+		ap.animation_finished.connect(func(_a): if not hold: locked = false; cur = "")
+		act("idle")
+		if zombie:   # don't let a crowd step in time
+			ap.seek(randf() * 1.5, true)
+	## A looping clip (idle / walk / run / crouch); speed scales it.
+	func act(n: String, speed := 1.0) -> void:
+		if locked:
+			return
+		ap.speed_scale = speed
+		if cur != n:
+			cur = n
+			ap.play(prefix + n, 0.25)
+	## A one-off clip (attack / chop / death). keep = stay in the last pose (death).
+	func once(n: String, keep := false) -> void:
+		if locked and cur == n:
+			return
+		cur = n
+		locked = true
+		hold = keep
+		ap.speed_scale = 1.0
+		ap.play(prefix + n, 0.1)
+
+var _zombie_flip := false
+func make_human(zombie: bool, _shirt := -1, _hair := true) -> Dictionary:
+	var file := "survivor_rohan"
+	if zombie:
+		_zombie_flip = not _zombie_flip
+		file = "zombie_villager_female" if _zombie_flip else "zombie_villager_male"
+	var g := Human.new()
+	add_child(g)
+	var body := scan("new/" + file, 0, 0, 0, 1.0, g)
+	var sk: Skeleton3D = body.find_children("*", "Skeleton3D", true, false)[0]
+	var P := {g = g}
+	g.setup(body, zombie, P)
+	var hand := BoneAttachment3D.new()
+	hand.bone_name = "mixamorig_RightHand"
+	sk.add_child(hand)
+	P.handR = hand
+	return P

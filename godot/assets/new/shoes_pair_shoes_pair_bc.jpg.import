@@ -1,0 +1,44 @@
+[remap]
+
+importer="texture"
+type="CompressedTexture2D"
+uid="uid://dacebvbb6nhw6"
+path.s3tc="res://.godot/imported/shoes_pair_shoes_pair_bc.jpg-78b67414f9f2afc5769d4f55284fe29a.s3tc.ctex"
+metadata={
+"imported_formats": ["s3tc_bptc"],
+"vram_texture": true
+}
+generator_parameters={
+"md5": "e20683325c7268563c911919a2504eb4"
+}
+
+[deps]
+
+source_file="res://assets/new/shoes_pair_shoes_pair_bc.jpg"
+dest_files=["res://.godot/imported/shoes_pair_shoes_pair_bc.jpg-78b67414f9f2afc5769d4f55284fe29a.s3tc.ctex"]
+
+[params]
+
+compress/mode=2
+compress/high_quality=false
+compress/lossy_quality=0.7
+compress/uastc_level=0
+compress/rdo_quality_loss=0.0
+compress/hdr_compression=1
+compress/normal_map=0
+compress/channel_pack=0
+mipmaps/generate=true
+mipmaps/limit=-1
+roughness/mode=0
+roughness/src_normal=""
+process/channel_remap/red=0
+process/channel_remap/green=1
+process/channel_remap/blue=2
+process/channel_remap/alpha=3
+process/fix_alpha_border=true
+process/premult_alpha=false
+process/normal_map_invert_y=false
+process/hdr_as_srgb=false
+process/hdr_clamp_exposure=false
+process/size_limit=0
+detect_3d/compress_to=0
