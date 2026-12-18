@@ -1,0 +1,5 @@
+All textures in this folder are from Poly Haven (https://polyhaven.com) and are CC0 (public domain).
+No credit is required, but it's nice to give: "Textures: Poly Haven (CC0)".
+
+leafy_grass, farm_soil, dirt, coast_sand_01, bark_brown_02, weathered_brown_planks,
+weathered_plank_siding, grey_roof_tiles, rock_surface  (colour, normal (GL) and roughness maps)
