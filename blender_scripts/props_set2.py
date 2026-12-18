@@ -359,6 +359,70 @@ def build_siren_pole():
     ak.export_and_qa([obj], "siren_pole.glb", budget_tris=2500, qa_views=True)
 
 
+# ==============================================================================
+# 8. shop_counter.glb: 2.7 (X) x 0.72 x 1.0, wooden body, worn cement top
+# ==============================================================================
+def build_shop_counter():
+    ak.reset_scene()
+    wood = ak.mat_wood("MAT_Counter_Wood", (0.25, 0.16, 0.09), (0.12, 0.08, 0.045), grain_axis="Z", dirt=0.5)
+    top = ak.mat_concrete("MAT_Counter_Top", (0.47, 0.45, 0.41), stain_amt=0.55, damp_h=0.0)
+    WD, TP = 0, 1
+    bm = bmesh.new()
+    L, D, H = 2.7, 0.72, 1.0
+    bl, bd, bh = L - 0.1, D - 0.12, H - 0.07
+    ak.bmesh_box(bm, bl, 0.03, bh, center=(0, -bd / 2, bh / 2), mat_idx=WD)                 # front panel
+    for sx in (-1, 1):
+        ak.bmesh_box(bm, 0.03, bd, bh, center=(sx * bl / 2, 0, bh / 2), mat_idx=WD)
+    ak.bmesh_box(bm, bl, 0.1, 0.08, center=(0, -bd / 2 - 0.01, 0.04), mat_idx=WD)           # kick board
+    for i in range(12):   # vertical planks on the front
+        ak.bmesh_box(bm, 0.035, 0.02, bh - 0.12, center=(-bl / 2 + 0.11 + i * (bl - 0.22) / 11, -bd / 2 - 0.02, 0.08 + (bh - 0.12) / 2), mat_idx=WD)
+    ak.bmesh_box(bm, bl, 0.05, 0.06, center=(0, -bd / 2 - 0.02, bh - 0.04), mat_idx=WD)     # top rail
+    # shopkeeper side (+Y): open, two shelves
+    for z in (0.08, 0.45):
+        ak.bmesh_box(bm, bl - 0.06, bd - 0.04, 0.025, center=(0, 0.0, z), mat_idx=WD)
+    for x in (-0.45, 0.45):
+        ak.bmesh_box(bm, 0.03, bd - 0.04, bh, center=(x, 0, bh / 2), mat_idx=WD)
+    # cement slab top with a chipped corner
+    ak.bmesh_box(bm, L, D, 0.07, center=(0, 0, H - 0.035), mat_idx=TP, bevel=0.012)
+    obj = ak.create_obj("shop_counter", bm, mats=[wood, top], sharp_deg=40.0)
+    for v in obj.data.vertices:   # chip: pull the front-left top corner down a little
+        if v.co.x < -L / 2 + 0.05 and v.co.y < -D / 2 + 0.05 and v.co.z > H - 0.02:
+            v.co.z -= 0.025
+    ak.finalize_and_place(obj)
+    ak.unwrap_and_bake([obj], "shop_counter", tex_size=1024)
+    ak.export_and_qa([obj], "shop_counter.glb", budget_tris=1200, qa_views=True)
+
+
+# ==============================================================================
+# 9. rack_steel.glb: 1.28 (X) x 0.42 x 1.8, empty, shelf tops at z 0.165 / 0.665 / 1.165 / 1.665
+# ==============================================================================
+def build_rack_steel():
+    ak.reset_scene()
+    steel = ak.mat_weathered_paint("MAT_Rack_Steel", (0.15, 0.17, 0.16), rust_amt=0.5, mud_amt=0.15, dust_amt=0.08)
+    RX, RY, H = 1.28, 0.42, 1.8
+    bm = bmesh.new()
+    a = 0.035   # L-angle post leg
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            x, y = sx * (RX / 2 - a / 2), sy * (RY / 2 - a / 2)
+            ak.bmesh_box(bm, a, 0.004, H, center=(x, sy * (RY / 2 - 0.002), H / 2))
+            ak.bmesh_box(bm, 0.004, a, H, center=(sx * (RX / 2 - 0.002), y, H / 2))
+    for zt in (0.165, 0.665, 1.165, 1.665):   # shelf sheet top at zt, bent lips below
+        ak.bmesh_box(bm, RX - 0.01, RY - 0.01, 0.006, center=(0, 0, zt - 0.003))
+        for sy in (-1, 1):
+            ak.bmesh_box(bm, RX - 0.01, 0.004, 0.035, center=(0, sy * (RY / 2 - 0.007), zt - 0.0175))
+        for sx in (-1, 1):
+            ak.bmesh_box(bm, 0.004, RY - 0.01, 0.035, center=(sx * (RX / 2 - 0.007), 0, zt - 0.0175))
+    for sy in (-1, 1):   # X-brace on the back and the sides? only the back, keeps the front open
+        if sy > 0:
+            beam(bm, (-RX / 2 + 0.03, RY / 2 - 0.004, 0.2), (RX / 2 - 0.03, RY / 2 - 0.004, 1.63), 0.025, 0.004)
+            beam(bm, (RX / 2 - 0.03, RY / 2 - 0.004, 0.2), (-RX / 2 + 0.03, RY / 2 - 0.004, 1.63), 0.025, 0.004)
+    obj = ak.create_obj("rack_steel", bm, mats=[steel], sharp_deg=40.0)
+    ak.finalize_and_place(obj)
+    ak.unwrap_and_bake([obj], "rack_steel", tex_size=1024)
+    ak.export_and_qa([obj], "rack_steel.glb", budget_tris=800, qa_views=True)
+
+
 BUILDERS = {
     "crowbar": build_crowbar,
     "silo_metal": build_silo_metal,
@@ -366,6 +430,8 @@ BUILDERS = {
     "drinks_cooler": build_drinks_cooler,
     "lantern_old": build_lantern_old,
     "siren_pole": build_siren_pole,
+    "shop_counter": build_shop_counter,
+    "rack_steel": build_rack_steel,
     "helicopter_rescue": build_helicopter_rescue,
 }
 
