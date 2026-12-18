@@ -153,6 +153,27 @@ The old look is commit `73d7c51`.
 - Cost: about 48 fps against 51 (GTX 1650, 720p). `shot=` now prints the GPU time and takes `hour=N`
 - Not touched: the HUD from the reference picture, zombie models, the web build
 
+## To do: detailing (list made 2026-12-18 from the reference picture)
+In another Claude session:
+- [ ] 1. Trees: full and leafy instead of mostly bare, a few orange
+- [ ] 2. Rohan's house outside: window frames and grilles, door, peeling plaster, broken tiles, things on the porch
+- [ ] 3. Hand: fingers, nails, sleeve
+- [ ] 4. Zombies: dirty, bloody clothes and right skin colour (too white in the sun)
+
+In progress on branch `hud`:
+- [ ] 12. HUD: round compass, short objective, health / water / food bars
+
+Not started:
+- [ ] 5. Ground: grass, stones, dry leaves, tyre marks along the paths
+- [ ] 6. Crops: veins, different sizes, some wilted
+- [ ] 7. Abandoned farm: scattered things, broken fence, fallen cycle, washing line, hand-written boards
+- [ ] 8. Vehicles: rust, broken glass, better shapes
+- [ ] 9. Indoors: old TV, calendar, photos, curtains, light through the windows
+- [ ] 10. Night: moonlight on the wet road, red or warm light in a few far houses
+- [ ] 11. Air: dust, drifting leaves, morning mist
+- [ ] 13. The yellow objective beam: a small marker instead
+- [ ] 14. Drone view: house, fields and paths easier to read from above
+
 ## Ideas / later
 - More story: new survivors, side quests
 - More zombie types (runner, heavy, screamer)
