@@ -194,6 +194,7 @@ Then, also by A, after A1-A4:
 - [ ] A5. Crowbar, found after the first house. Opens locked cupboards and car boots (better loot) with a loud crack
 - [ ] A6. Salvage: break emptied furniture and wrecks for wood and scrap; takes time, makes noise
 - [ ] A7. Two new tools made at the workbench, each with a real use (hacksaw, bigger bag)
+  - bigger bag done: craft item 9 at the workbench (6 cloth + 2 scrap), once; bag_kg 20 -> 30. Hacksaw still to do
 
 Part B (one small job, that account has little usage left):
 - [x] B1. Workbench: a build piece. Sharp axe and silencer are made only beside it, everything else anywhere

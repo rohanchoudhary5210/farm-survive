@@ -30,6 +30,7 @@ const CRAFT := [
 	{id = "cloth_bandage", name = "Cloth bandage", cost = {cloth = 2}, tip = "rags from bodies and bags; counts as a medkit"},
 	{id = "silencer", name = "Rifle silencer", cost = {scrap = 4, cloth = 3}, bench = true, tip = "a pipe stuffed with rags: shots heard 30m instead of 70m (once)"},
 	{id = "bomb", name = "Drone bomb", cost = {scrap = 2, cloth = 2}, tip = "the drone carries one per flight: click in drone view to drop it. Kills within 4m, heard 40m away"},
+	{id = "bag", name = "Bigger bag", cost = {cloth = 6, scrap = 2}, bench = true, tip = "carry 10 kg more before it slows you (once)"},
 ]
 # self-tests, screenshots and reels never touch the player's own save
 var save_path := "user://test_save.json" if Array(OS.get_cmdline_user_args()).any(func(a): return a.contains("autotest") or a.begins_with("shot=") or a.begins_with("reel")) else "user://farm_survive_save.json"
@@ -1318,7 +1319,7 @@ func near_bench() -> bool:
 	return false
 
 func can_craft(c: Dictionary) -> bool:
-	if (c.id == "axe" and p.sharp) or (c.id == "silencer" and p.silencer):
+	if (c.id == "axe" and p.sharp) or (c.id == "silencer" and p.silencer) or (c.id == "bag" and p.bag_kg > 20):
 		return false
 	return can_pay(c.cost) and (not c.get("fire", false) or near_fire()) and (not c.get("bench", false) or near_bench())
 
@@ -1330,6 +1331,7 @@ func craft(i: int) -> void:
 		elif c.get("bench", false) and not near_bench(): say("ROHAN", "I need a workbench for that.")
 		elif c.id == "axe" and p.sharp: say("ROHAN", "The axe is already sharp.")
 		elif c.id == "silencer" and p.silencer: say("ROHAN", "The rifle already has one.")
+		elif c.id == "bag" and p.bag_kg > 20: say("ROHAN", "I already have the bigger bag.")
 		else: say("ROHAN", "Not enough for that: %s." % cost_txt(c.cost))
 		return
 	pay(c.cost)
@@ -1341,6 +1343,7 @@ func craft(i: int) -> void:
 		"axe": p.sharp = true
 		"cloth_bandage": p.med += 1
 		"silencer": p.silencer = true
+		"bag": p.bag_kg = 30.0
 		"bomb": p.bombs += 1
 	sfx.hammer()
 	emit_sound(p.x, p.z, 4, true)   # crafting is quiet, but not silent
@@ -1768,7 +1771,7 @@ func key(k: int) -> void:
 		return
 	if panel != null and panel_key(k):
 		return
-	if craft_open and k >= KEY_1 and k <= KEY_8:
+	if craft_open and k >= KEY_1 and k <= KEY_9:
 		craft(k - KEY_1)
 		return
 	match k:
@@ -2856,6 +2859,13 @@ func autotest() -> void:
 	place_struct("bench", p.x + 1.5, p.z)
 	craft(6)
 	check(p.silencer and p.cloth == 0 and p.scrap == 0, "crafted a rifle silencer from scrap and cloth")
+	p.cloth = 6; p.scrap = 2
+	craft(8)
+	check(p.bag_kg == 30.0 and p.cloth == 0 and p.scrap == 0, "crafted the bigger bag (30 kg)")
+	p.cloth = 6; p.scrap = 2
+	craft(8)
+	check(p.bag_kg == 30.0 and p.cloth == 6 and p.scrap == 2, "the bigger bag is made only once")
+	p.cloth = 0; p.scrap = 0; p.bag_kg = 20.0
 	# the list, the weight and the chest
 	var box = {kind = "loot", x = p.x, z = p.z, r = 2.0, ref = {name = "crate", x = p.x, z = p.z, done = false, loot = {water = 2, food = 1}}}
 	for k in ITEMS: p.set(k, 0)
