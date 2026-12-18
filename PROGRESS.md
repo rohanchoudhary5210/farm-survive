@@ -177,6 +177,40 @@ Not started:
 - [ ] 13. The yellow objective beam: a small marker instead
 - [ ] 14. Drone view: house, fields and paths easier to read from above
 
+## To do: scavenging (plan made 2026-12-18, two Claude sessions)
+Ideas from As One We Survive, The Long Dark and Rooted; original content only. The loop: search quietly → choose by weight →
+force things open (loud) → carry a heavy bag home → workbench → a new tool opens new places.
+Zombies stay blind and only follow sounds. Nothing the story needs may be locked or too heavy, and old saves must still load.
+
+Branches: `scavenge` = shared base. A works on `scavenge-a` (own worktree), B on `scavenge-b` (main folder). Commit there; neither merges into the other.
+
+Part A (searching and carrying):
+- [ ] A1. Slow search: things turn up one at a time while E is held; letting go keeps what is left
+- [ ] A2. Choose: small list, E takes one, R takes all, Q closes; the game keeps running
+- [ ] A3. Weight: fine to 20 kg, slower above, nothing more above 30 kg. Story items weigh nothing
+- [ ] A4. Chest at Rohan's house; building and crafting on the farm use it too
+
+Part B (forcing, salvaging, making):
+- [ ] B1. Crowbar, found after the first house. Opens locked cupboards and car boots (better loot) with a loud crack
+- [ ] B2. Salvage: break emptied furniture and wrecks for wood and scrap; takes time, makes noise
+- [ ] B3. Workbench (build piece). Small things are still made anywhere, tools only beside it
+- [ ] B4. Two or three new tools, each with a real use (for example a hacksaw, a bigger bag: set `p.bag_kg`)
+
+Who touches what:
+- A owns `give()`, `inter_act` "loot"/"house", `have()`/`pay()`, the inventory text, the movement speed, and the new list panel in hud.gd
+- B owns `CRAFT`, `PIECES`, `can_craft()`/`craft()`, the craft text, and every change in world.gd
+- Both add their tests at the end of `autotest()`, under their own comment
+
+Shared rules:
+- Costs: always `have(k)`, `can_pay(cost)`, `pay(cost)`
+- `give(L)` puts loot in the bag and returns its text. After A it takes only what can be carried and leaves the rest in `L`
+- `W.stash` entry: `done` = opened, `loot` = what is still in it. `locked = true` hides it from searching; B adds its own "pry" interaction that sets `locked = false`
+- Salvage only what is `done` with empty `loot`
+- New `W.stash` entries go at the very end: saves store their index. Do not use the shared `R` random generator for new things, it moves everything after it
+- New player values must be saved and have a default when an old save lacks them
+
+Later, once A and B have been played: safe houses, dangerous places that need a mask.
+
 ## Ideas / later
 - More story: new survivors, side quests
 - More zombie types (runner, heavy, screamer)

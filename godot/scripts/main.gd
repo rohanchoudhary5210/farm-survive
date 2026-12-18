@@ -546,11 +546,19 @@ static func cost_txt(c: Dictionary) -> String:
 		out.append("%d %s" % [c[k], k])
 	return " + ".join(out)
 
+## How much of something you can use right now. Building and crafting go through have() and pay(), never p.wood directly.
+func have(k: String) -> int:
+	return p.get(k)
+
 func can_pay(c: Dictionary) -> bool:
 	for k in c:
-		if p.get(k) < c[k]:
+		if have(k) < c[k]:
 			return false
 	return true
+
+func pay(c: Dictionary) -> void:
+	for k in c:
+		p.set(k, p.get(k) - c[k])
 
 func say(who: String, txt: String) -> void:
 	lines.append([who, txt])
@@ -974,7 +982,7 @@ func inter_label(it: Dictionary) -> String:
 		"house": return "" if it.ref.searched else "Hold E — Search the %s" % it.ref.name
 		"car": return "" if it.ref.done else "Hold E — Strip the car for scrap (noisy)"
 		"loot":
-			if it.ref.done: return ""
+			if it.ref.done or it.ref.get("locked", false): return ""   # locked: has to be forced open first
 			if it.ref.has("house"): return "Hold E — " + it.ref.act
 			return "Hold E — Search the body" if it.ref.name == "body" else "Hold E — Search the %s" % it.ref.name
 		"barrel":
@@ -1151,8 +1159,7 @@ func craft(i: int) -> void:
 		elif c.id == "silencer" and p.silencer: say("ROHAN", "The rifle already has one.")
 		else: say("ROHAN", "Not enough for that: %s." % cost_txt(c.cost))
 		return
-	for k in c.cost:
-		p.set(k, p.get(k) - c.cost[k])
+	pay(c.cost)
 	match c.id:
 		"lure": p.lures += 1
 		"ammo": p.ammo += 3
@@ -1829,8 +1836,7 @@ func update(dt: float) -> void:
 					else: W.fence_seg(g.cx, g.cz - 2, g.cx, g.cz + 2, pc.id == "wall")
 				else:
 					place_struct(pc.id, g.cx, g.cz)
-				for k in pc.cost:
-					p.set(k, p.get(k) - pc.cost[k])
+				pay(pc.cost)
 				p.swing = 0.25
 				sfx.hammer()
 				emit_sound(g.cx, g.cz, 14, true)
