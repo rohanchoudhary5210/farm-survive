@@ -275,11 +275,50 @@ def build_drinks_cooler():
     ak.export_and_qa(objs, "drinks_cooler.glb", budget_tris=2500, qa_views=True)
 
 
+# ==============================================================================
+# 6. lantern_old.glb: hurricane lantern 0.17 x 0.27, child "glow" = flame inside the glass
+# ==============================================================================
+def build_lantern_old():
+    ak.reset_scene()
+    paint = ak.mat_weathered_paint("MAT_Lantern_Paint", (0.24, 0.05, 0.03), (0.18, 0.07, 0.05), rust_amt=0.55, mud_amt=0.2)
+    metal = ak.mat_rusted_metal("MAT_Lantern_Metal", (0.28, 0.27, 0.25), rust_amt=0.6, scale=14.0)
+    glass = ak.mat_glass("MAT_Lantern_Glass", (0.30, 0.26, 0.16), alpha=0.35)
+    PT, MT, GL = 0, 1, 2
+    bm = bmesh.new()
+    # fuel tank, burner collar, globe, chimney cap
+    ak.bmesh_lathe(bm, [(0.0, 0.0), (0.066, 0.0), (0.072, 0.012), (0.07, 0.04), (0.05, 0.055), (0.03, 0.06), (0.0, 0.06)], segs=16, mat_idx=PT)
+    ak.bmesh_cyl(bm, 0.03, 0.026, 0.02, segs=12, center=(0, 0, 0.068), mat_idx=MT)
+    ak.bmesh_lathe(bm, [(0.028, 0.075), (0.045, 0.095), (0.052, 0.125), (0.046, 0.155), (0.03, 0.172)], segs=16, mat_idx=GL, close_caps=False)
+    ak.bmesh_lathe(bm, [(0.0, 0.17), (0.055, 0.17), (0.06, 0.18), (0.04, 0.2), (0.025, 0.205), (0.02, 0.215), (0.0, 0.215)], segs=16, mat_idx=PT)
+    # wire guards round the globe
+    for i in range(4):
+        a = i * math.pi / 2 + math.pi / 4
+        ca, sa = math.cos(a), math.sin(a)
+        ak.bmesh_tube(bm, [(0.032 * ca, 0.032 * sa, 0.074), (0.056 * ca, 0.056 * sa, 0.11), (0.056 * ca, 0.056 * sa, 0.14), (0.042 * ca, 0.042 * sa, 0.168)],
+                      0.0018, segs=4, mat_idx=MT)
+    # side air tubes (the 0.17 width), wick knob on the front
+    for sx in (-1, 1):
+        ak.bmesh_tube(bm, [(sx * 0.068, 0, 0.035), (sx * 0.08, 0, 0.06), (sx * 0.08, 0, 0.17), (sx * 0.05, 0, 0.19)], 0.0055, segs=6, mat_idx=PT)
+    ak.bmesh_cyl(bm, 0.01, 0.01, 0.025, segs=8, center=(0, -0.04, 0.066), axis='Y', mat_idx=MT)
+    # wire bail handle up to 0.27
+    bail = [(-0.05, 0, 0.19)] + [(math.cos(t) * 0.05, 0, 0.215 + math.sin(t) * 0.053) for t in [math.pi * k / 8 for k in range(8, -1, -1)]] + [(0.05, 0, 0.19)]
+    ak.bmesh_tube(bm, bail, 0.0022, segs=5, mat_idx=MT)
+    obj = ak.create_obj("lantern_old", bm, mats=[paint, metal, glass], sharp_deg=50.0)
+    bm_g = bmesh.new()
+    ak.bmesh_sphere(bm_g, 0.008, 0.008, 0.016, segs=8, rings=5, center=(0, 0, 0.012))
+    glow = ak.create_obj("glow", bm_g, mats=[mat_glow("MAT_Lantern_Flame", (1.0, 0.55, 0.15), 6.0)], parent=obj, location=(0, 0, 0.08))
+    ak.finalize_and_place(obj, children=[glow])
+    objs = [obj, glow]
+    ak.unwrap_and_bake(objs, "lantern_old", tex_size=512)
+    ak.export_and_qa(objs, "lantern_old.glb", budget_tris=1000, qa_views=True)
+
+
 BUILDERS = {
     "crowbar": build_crowbar,
     "silo_metal": build_silo_metal,
     "chicken_coop": build_chicken_coop,
     "drinks_cooler": build_drinks_cooler,
+    "lantern_old": build_lantern_old,
     "helicopter_rescue": build_helicopter_rescue,
 }
 
