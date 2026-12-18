@@ -980,6 +980,7 @@ func _make_inter() -> void:
 	for car in W.cars:
 		inter.append({kind = "car", x = car.x, z = car.z, r = 3.2, hold = 3, ref = car})
 	inter.append({kind = "chest", x = World.CHEST.x, z = World.CHEST.y, r = 2.2})
+	inter.append({kind = "shop", x = World.SHOP.x, z = World.SHOP.y, r = 2.6})
 	for s in W.stash:
 		inter.append({kind = "loot", x = s.x, z = s.z, r = 1.8 if s.has("house") else 2.0, hold = s.get("hold", 1.8), ref = s})
 
@@ -1022,6 +1023,7 @@ func inter_label(it: Dictionary) -> String:
 			if it.ref.has("house"): return "Hold E — " + it.ref.act
 			return "Hold E — Search the body" if it.ref.name == "body" else "Hold E — Search the %s" % it.ref.name
 		"chest": return "E — Open the chest"
+		"shop": return "" if shop_fixed() else "E — Fix the workbench (4 wood, 2 scrap)"
 		"barrel":
 			var st: Dictionary = it.ref
 			return "E — Take water from the barrel (%d)" % int(st.water) if st.water >= 1 else "Rain barrel — empty, fills over time"
@@ -1105,6 +1107,16 @@ func inter_act(it: Dictionary) -> void:
 				elif s.loot.is_empty(): say("ROHAN", "%s: nothing." % s.name.capitalize())
 			if s.loot.size(): open_panel(it)
 		"chest": open_panel(it)
+		"shop":
+			if shop_fixed(): return
+			if not can_pay({wood = 4, scrap = 2}):
+				say("ROHAN", "To fix the bench I need 4 wood and 2 scrap. I have %d and %d." % [p.wood, p.scrap])
+				return
+			pay({wood = 4, scrap = 2})
+			place_struct("bench", World.SHOP.x, World.SHOP.y)
+			sfx.hammer()
+			emit_sound(World.SHOP.x, World.SHOP.y, 14, true)
+			say("ROHAN", "Good as new. Now I can make the sharp axe and the silencer here.")
 		"car":
 			var car: Dictionary = it.ref
 			car.done = true
@@ -1311,6 +1323,9 @@ func near_fire() -> bool:
 		if s.id == "fire" and dist(s, p) < 4:
 			return true
 	return false
+
+func shop_fixed() -> bool:
+	return structs.any(func(s): return s.id == "bench" and s.x == World.SHOP.x and s.z == World.SHOP.y)
 
 func near_bench() -> bool:
 	for s in structs:
@@ -2865,6 +2880,19 @@ func autotest() -> void:
 	p.cloth = 6; p.scrap = 2
 	craft(8)
 	check(p.bag_kg == 30.0 and p.cloth == 6 and p.scrap == 2, "the bigger bag is made only once")
+	var sx0: float = p.x
+	var sz0: float = p.z
+	var sw0: int = p.wood
+	var ss0: int = p.scrap
+	var shop: Dictionary = inter.filter(func(i): return i.kind == "shop")[0]
+	p.x = World.SHOP.x; p.z = World.SHOP.y + 1.5
+	p.wood = 3; p.scrap = 2
+	inter_act(shop)
+	check(not shop_fixed() and p.wood == 3 and inter_label(shop) != "", "the barn workbench stays broken without 4 wood")
+	p.wood = 4
+	inter_act(shop)
+	check(shop_fixed() and p.wood == 0 and p.scrap == 0 and near_bench() and inter_label(shop) == "", "fixed the barn workbench with 4 wood and 2 scrap")
+	p.x = sx0; p.z = sz0; p.wood = sw0; p.scrap = ss0
 	p.cloth = 0; p.scrap = 0; p.bag_kg = 20.0
 	# the list, the weight and the chest
 	var box = {kind = "loot", x = p.x, z = p.z, r = 2.0, ref = {name = "crate", x = p.x, z = p.z, done = false, loot = {water = 2, food = 1}}}

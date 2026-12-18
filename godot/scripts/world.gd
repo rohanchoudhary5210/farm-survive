@@ -7,6 +7,7 @@ const PF := Vector2(-110, 10)        # Patel farm
 const FLARE := Vector2(0, -62)       # north meadow
 const HOME := Vector2(12, 13)        # your house door
 const CHEST := Vector2(16.1, 12.55)   # steel trunk against the front wall
+const SHOP := Vector2(24.0, -15.6)    # broken workbench against the barn front, right of the door
 const CELL := 8.0                    # collider grid cell size (m)
 
 class Col:
@@ -891,10 +892,20 @@ func _home() -> void:
 	for mi in meshes_of(g):
 		mi.visibility_range_end = 220
 
+## Work corner on the barn front, scanned models only: the workbench itself comes from main.gd once fixed.
+func _workshop() -> void:
+	var g := group(SHOP.x, SHOP.y)
+	scan("new/plank_stack", -1.6, -0.3, 0.1, 1.0, g)
+	scan("new/scrap_metal_pile", 1.4, -0.1, 0.6, 1.0, g)
+	scan("new/rope_coil", -1.4, 0.4, 0.8, 1.0, g)
+	var lamp := _lamp(Color("ffab58"), 0.0, 7.0, Vector3(SHOP.x, 2.6, SHOP.y - 0.4), false, self)
+	_night_lamps.append(lamp)
+
 func _farm() -> void:
 	_home()
 	scan("new/trunk_metal_box", CHEST.x, CHEST.y, 0, 1.3)
 	add_col(CHEST.x, CHEST.y, 1.1, 0.7)
+	_workshop()
 	var porch := _lamp(Color("ffab58"), 0.0, 11.0, Vector3(12, 2.5, 13.2), true, self)
 	porch.distance_fade_begin = 70
 	porch.distance_fade_shadow = 30
