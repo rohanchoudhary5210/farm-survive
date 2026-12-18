@@ -18,6 +18,7 @@ const PIECES := [
 	{id = "spikes", name = "Spike trap", cost = {wood = 2, scrap = 1}, h = 0.0, tip = "hurts zombies that walk over it (10 hits)"},
 	{id = "barrel", name = "Rain barrel", cost = {wood = 3, scrap = 2}, h = 0.0, tip = "fills with water over time, faster in rain"},
 	{id = "fire", name = "Campfire", cost = {wood = 3}, h = 0.0, tip = "light at night; heals you if not hungry/thirsty (max 3)"},
+	{id = "bench", name = "Workbench", cost = {wood = 6, scrap = 3}, h = 0.0, tip = "make the sharp axe and silencer here"},
 ]
 ## Item crafting (Tab). "fire" = must stand next to one of your campfires.
 const CRAFT := [
@@ -25,9 +26,9 @@ const CRAFT := [
 	{id = "ammo", name = "Rifle rounds x3", cost = {scrap = 2}, tip = "for the rifle (2)"},
 	{id = "bandage", name = "Herbal bandage", cost = {food = 2, water = 1}, tip = "counts as a medkit (Q heals 45)"},
 	{id = "meal", name = "Hot meal", cost = {food = 1, wood = 1}, fire = true, tip = "cook at a campfire; G eats it first: +80 hunger, +15 health"},
-	{id = "axe", name = "Sharp axe", cost = {scrap = 3, wood = 2}, tip = "trees fall in 2 chops instead of 4 (once)"},
+	{id = "axe", name = "Sharp axe", cost = {scrap = 3, wood = 2}, bench = true, tip = "trees fall in 2 chops instead of 4 (once)"},
 	{id = "cloth_bandage", name = "Cloth bandage", cost = {cloth = 2}, tip = "rags from bodies and bags; counts as a medkit"},
-	{id = "silencer", name = "Rifle silencer", cost = {scrap = 4, cloth = 3}, tip = "a pipe stuffed with rags: shots heard 30m instead of 70m (once)"},
+	{id = "silencer", name = "Rifle silencer", cost = {scrap = 4, cloth = 3}, bench = true, tip = "a pipe stuffed with rags: shots heard 30m instead of 70m (once)"},
 	{id = "bomb", name = "Drone bomb", cost = {scrap = 2, cloth = 2}, tip = "the drone carries one per flight: click in drone view to drop it. Kills within 4m, heard 40m away"},
 ]
 # self-tests, screenshots and reels never touch the player's own save
@@ -1145,16 +1146,23 @@ func near_fire() -> bool:
 			return true
 	return false
 
+func near_bench() -> bool:
+	for s in structs:
+		if s.id == "bench" and dist(s, p) < 4:
+			return true
+	return false
+
 func can_craft(c: Dictionary) -> bool:
 	if (c.id == "axe" and p.sharp) or (c.id == "silencer" and p.silencer):
 		return false
-	return can_pay(c.cost) and (not c.get("fire", false) or near_fire())
+	return can_pay(c.cost) and (not c.get("fire", false) or near_fire()) and (not c.get("bench", false) or near_bench())
 
 func craft(i: int) -> void:
 	var c: Dictionary = CRAFT[i]
 	if not can_craft(c):
 		sfx.click()
 		if c.get("fire", false) and not near_fire(): say("ROHAN", "I need a campfire to cook on.")
+		elif c.get("bench", false) and not near_bench(): say("ROHAN", "I need a workbench for that.")
 		elif c.id == "axe" and p.sharp: say("ROHAN", "The axe is already sharp.")
 		elif c.id == "silencer" and p.silencer: say("ROHAN", "The rifle already has one.")
 		else: say("ROHAN", "Not enough for that: %s." % cost_txt(c.cost))
@@ -1349,6 +1357,9 @@ func place_struct(id: String, x: float, z: float) -> Dictionary:
 			st.flame = fl[0] if fl.size() else null
 			st.light = W.fire_lights[fires()]
 			st.light.position = Vector3(x, 1, z)
+		"bench":
+			st.g = W.scan("new/table_wooden_kitchen", x, z, 0)
+			W.add_col(x, z, 1.2, 0.8)
 	structs.append(st)
 	return st
 
@@ -2146,7 +2157,7 @@ func hud_update() -> void:
 		for i in CRAFT.size():
 			var c: Dictionary = CRAFT[i]
 			var ok := can_craft(c)
-			t += "[color=#%s]%d  %s[/color]  (%s%s)\n[font_size=11]%s[/font_size]\n" % ["8dffb0" if ok else "888888", i + 1, c.name, cost_txt(c.cost), ", at a campfire" if c.get("fire") else "", c.tip]
+			t += "[color=#%s]%d  %s[/color]  (%s%s)\n[font_size=11]%s[/font_size]\n" % ["8dffb0" if ok else "888888", i + 1, c.name, cost_txt(c.cost), ", at a campfire" if c.get("fire") else (", at a workbench" if c.get("bench") else ""), c.tip]
 		hud.craft.text = t
 	hud.stance.text = "Crouched — silent steps" if p.crouch else "Sprinting — heard within 10m!" if held(KEY_SHIFT) else "Walking — silent"
 	var coming := 0
@@ -2585,6 +2596,8 @@ func autotest() -> void:
 	mode = "play"
 	hud.screen.visible = false
 	p.scrap = 10; p.wood = 10; p.food = 5; p.water = 5
+	check(not can_craft(CRAFT[4]), "no sharp axe without a workbench")
+	place_struct("bench", p.x + 1.5, p.z)
 	craft_open = true
 	key(KEY_1)
 	key(KEY_5)
@@ -2640,6 +2653,7 @@ func autotest() -> void:
 	check(ck.ref.done and p.ammo == ammo0 + 6 and inter_label(ck) == "", "searched the army checkpoint (+6 rounds)")
 	p.scrap = 4
 	p.cloth = 3
+	place_struct("bench", p.x + 1.5, p.z)
 	craft(6)
 	check(p.silencer and p.cloth == 0 and p.scrap == 0, "crafted a rifle silencer from scrap and cloth")
 	p.wood = 13

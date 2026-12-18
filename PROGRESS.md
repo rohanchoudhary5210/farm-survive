@@ -196,7 +196,7 @@ Then, also by A, after A1-A4:
 - [ ] A7. Two new tools made at the workbench, each with a real use (hacksaw, bigger bag)
 
 Part B (one small job, that account has little usage left):
-- [ ] B1. Workbench: a build piece. Sharp axe and silencer are made only beside it, everything else anywhere
+- [x] B1. Workbench: a build piece. Sharp axe and silencer are made only beside it, everything else anywhere
 
 Who touches what:
 - B touches only, in main.gd: `PIECES`, `CRAFT`, `can_craft()`, `craft()`, `place_struct()`, a new `near_bench()` beside `near_fire()`, the craft text in `hud_update()`, and the two crafting tests
