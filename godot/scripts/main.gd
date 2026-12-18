@@ -380,16 +380,40 @@ func _make_visuals() -> void:
 		var m := W.add_mesh(c, mat, at.x, at.y, at.z, fist)
 		m.rotation = rot
 		return m
-	limb.call(0.034, 0.1, Vector3(0.034, 0.0, 0.004), Vector3(0.1, 0, 0), skin).scale.z = 1.25
-	for i in 4:   # fingers curl round the front and back over the near side
+	var crease := W.std(0x6e4535, 0.4)
+	var nail_mat := W.std(0xe6c8b4, 0.2)
+	var nail_mesh := SphereMesh.new()
+	nail_mesh.radius = 0.5
+	nail_mesh.height = 1.0
+	# a pale nail on the end of a finger segment, lying on the side away from the handle
+	var nail := func(at: Vector3, rot: Vector3, len: float, rad: float) -> void:
+		var ax := Basis.from_euler(rot).y
+		var tip := at + ax * (len / 2.0 - rad * 1.1)
+		var out := Vector3(tip.x, 0, tip.z)
+		out = (out - ax * out.dot(ax)).normalized()
+		var n := W.add_mesh(nail_mesh, nail_mat, 0, 0, 0, fist)
+		n.transform = Transform3D(Basis(ax.cross(out) * rad * 1.7, ax * rad * 2.2, out * rad * 0.6), tip + out * rad * 0.8)
+	limb.call(0.032, 0.1, Vector3(0.034, 0.0, 0.004), Vector3(0.1, 0, 0), skin).scale.z = 1.2   # palm
+	for i in 4:   # thinner fingers with a gap between them: across the front, knuckle, then curled round the back
 		var y := 0.036 - i * 0.023
-		limb.call(0.0135, 0.062, Vector3(-0.004, y, 0.036), Vector3(0.12, 0, PI / 2.0 + 0.1), skin)
-		limb.call(0.0125, 0.05, Vector3(-0.028, y - 0.003, 0.016), Vector3(PI / 2.0, 0.25, 0), skin)
-	limb.call(0.014, 0.07, Vector3(0.012, 0.058, 0.026), Vector3(0.5, 0, 0.9), skin)
-	for a in [[0.034, 0.3, 0.14, skin], [0.05, 0.3, 0.32, W.std(0x7d3b2c, 0.3)]]:   # wrist, then sleeve
-		var am: MeshInstance3D = limb.call(a[0], a[1], Vector3.ZERO, Vector3(PI / 2.0, 0, 0), a[3])
+		var r := 0.0108 - (0.0012 if i == 3 else 0.0)
+		limb.call(r, 0.058, Vector3(-0.004, y, 0.036), Vector3(0.12, 0, PI / 2.0 + 0.1), skin)
+		limb.call(r * 1.12, r * 2.2, Vector3(0.024, y + 0.003, 0.034), Vector3.ZERO, crease)   # knuckle
+		var seg := [Vector3(-0.03, y - 0.003, 0.016), Vector3(PI / 2.0, 0.25, 0), 0.046 - i * 0.003]
+		limb.call(r * 0.95, seg[2], seg[0], seg[1], skin)
+		nail.call(seg[0], seg[1], seg[2], r * 0.95)
+	var th := [[Vector3(0.022, 0.052, 0.03), Vector3(0.5, 0, 0.9), 0.046, 0.0135], [Vector3(-0.004, 0.066, 0.04), Vector3(0.75, 0, 1.25), 0.036, 0.012]]
+	for t in th:   # thumb in two pieces over the top of the fingers
+		limb.call(t[3], t[2], t[0], t[1], skin)
+	nail.call(th[1][0], th[1][1], th[1][2], th[1][3])
+	# forearm, a red thread on the wrist, a rolled cuff and the shirt sleeve
+	var shirt := W.std(0x6d3a2e, 0.5)
+	for a in [[0.031, 0.12, 0.07, skin], [0.036, 0.08, 0.12, skin], [0.033, 0.009, 0.045, W.std(0x8e1f18, 0.4)], [0.05, 0.05, 0.15, W.std(0x8a4a3a, 0.5)], [0.048, 0.34, 0.32, shirt]]:
+		var am: MeshInstance3D = limb.call(a[0], maxf(a[1], a[0] * 2.0), Vector3.ZERO, Vector3(PI / 2.0, 0, 0), a[3])
 		am.reparent(forearm, false)
 		am.position = Vector3(0, 0, -a[2])
+		if a[1] < a[0] * 2.0:   # the thread is a thin flat ring
+			am.scale = Vector3(1, a[1] / (a[0] * 2.0), 1)
 	for mi in World.meshes_of(vm):
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	muzzle = OmniLight3D.new()

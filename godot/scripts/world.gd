@@ -175,22 +175,24 @@ func _leaf(m: StandardMaterial3D, tex: Texture2D, tree: bool) -> ShaderMaterial:
 render_mode cull_disabled, diffuse_toon, specular_disabled;
 uniform sampler2D tex : source_color, filter_linear_mipmap, repeat_enable;
 uniform float tree;
-varying vec3 vN; varying float vR; varying float vH;
+varying vec3 vN; varying float vR; varying float vH; varying float vC;
 void vertex(){
 	vec3 o=MODEL_MATRIX[3].xyz;
 	vN=mix(vec3(0.0,1.0,0.0),normalize(VERTEX-vec3(0.2,2.3,0.7)),tree*0.85);
 	vN=normalize((MODEL_MATRIX*vec4(vN,0.0)).xyz);
 	vR=fract(sin(dot(floor(o.xz*4.0),vec2(12.9898,78.233)))*43758.5453);
 	vH=clamp(VERTEX.y/4.2,0.0,1.0);
+	vC=fract(sin(dot(floor(VERTEX.xz*1.6+VERTEX.y),vec2(39.3,11.7))+vR*7.0)*24634.63);   // per leaf clump
 	float w=sin(TIME*1.5+o.x*0.35+o.z*0.25+VERTEX.x)*0.02;
 	VERTEX.xz+=vec2(w,w*0.6)*VERTEX.y*mix(1.0,0.5,tree);
 }
 void fragment(){
 	vec4 t=texture(tex,UV);
-	ALPHA=t.a; ALPHA_SCISSOR_THRESHOLD=0.22;
+	ALPHA=t.a; ALPHA_SCISSOR_THRESHOLD=0.16;
 	float l=dot(t.rgb,vec3(0.3,0.59,0.11));
 	vec3 tint=mix(vec3(0.36,0.45,0.13),vec3(0.52,0.5,0.14),smoothstep(0.0,0.7,vR));   // olive to yellow-green
-	tint=mix(tint,vec3(0.72,0.36,0.1),step(0.86,vR));                                // a few turning rust
+	tint=mix(tint,vec3(0.72,0.36,0.1),step(0.8,vR));                                 // a few whole trees turning orange
+	tint=mix(tint,vec3(0.8,0.42,0.12),step(0.88,vC)*0.85);                           // and orange clumps in the green ones
 	tint=mix(vec3(0.62,0.56,0.2)*mix(0.8,1.1,vR),tint,tree);
 	ALBEDO=mix(t.rgb*1.3,tint*(0.45+2.2*l),0.75)*mix(1.0,0.75+0.45*vH,tree);
 	NORMAL=normalize((VIEW_MATRIX*vec4(vN,0.0)).xyz);
@@ -271,6 +273,31 @@ func bare(mesh: Mesh) -> ArrayMesh:
 		if m and (m.resource_name.contains("leaves") or m.resource_name.contains("twig")):
 			continue
 		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, mesh.surface_get_arrays(s))
+		out.surface_set_material(out.get_surface_count() - 1, m)
+	return out
+
+## A copy of a tree with a second, turned and slightly smaller layer of leaves inside the crown (thin scans looked bare).
+func fuller(mesh: Mesh) -> ArrayMesh:
+	var out := ArrayMesh.new()
+	var mid := mesh.get_aabb().get_center()
+	for s in mesh.get_surface_count():
+		var m = mesh.surface_get_material(s)
+		var arr := mesh.surface_get_arrays(s)
+		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+		out.surface_set_material(out.get_surface_count() - 1, m)
+		if not (m and m.resource_name.contains("leaves")):
+			continue
+		var b := Basis(Vector3.UP, 1.9)
+		var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX].duplicate()
+		var nrm: PackedVector3Array = arr[Mesh.ARRAY_NORMAL].duplicate()
+		for i in v.size():
+			var p := v[i] - Vector3(mid.x, 0, mid.z)
+			v[i] = b * Vector3(p.x * 0.86, p.y * 0.92 + 0.25, p.z * 0.86) + Vector3(mid.x, 0, mid.z)
+			nrm[i] = b * nrm[i]
+		arr[Mesh.ARRAY_VERTEX] = v
+		arr[Mesh.ARRAY_NORMAL] = nrm
+		arr[Mesh.ARRAY_TANGENT] = null
+		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 		out.surface_set_material(out.get_surface_count() - 1, m)
 	return out
 
@@ -709,10 +736,133 @@ func _hill_forest() -> void:
 	_scatter("tree_small_02", spots[0], 420, true, 60.0)
 	_scatter("island_tree_02", spots[1], 420, true, 60.0)
 
+## Old limewash over brick: yellowed, damp near the ground, rain streaks, peeled patches showing the bricks, a grey plinth.
+const PLASTER := """
+shader_type spatial;
+render_mode diffuse_toon, specular_disabled;
+varying vec3 wp; varying vec3 wn;
+float h2(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float ns(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(h2(i), h2(i + vec2(1, 0)), f.x), mix(h2(i + vec2(0, 1)), h2(i + vec2(1, 1)), f.x), f.y); }
+float fbm(vec2 p){ return ns(p) * 0.55 + ns(p * 2.3) * 0.3 + ns(p * 5.7) * 0.15; }
+void vertex(){ wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; wn = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz); }
+void fragment(){
+	vec2 p = vec2(abs(wn.z) > 0.5 ? wp.x : wp.z, wp.y);   // across the wall, up
+	vec3 col = vec3(0.74, 0.67, 0.53) * (0.92 + 0.12 * ns(p * 9.0));
+	col = mix(col, vec3(0.68, 0.6, 0.44), smoothstep(0.45, 0.8, fbm(p * vec2(0.8, 0.25) + 3.0)) * 0.55);
+	col *= 1.0 - 0.38 * smoothstep(1.3, 0.2, wp.y) * (0.6 + 0.4 * ns(p * vec2(3.0, 1.0)));
+	col *= 1.0 - 0.2 * smoothstep(0.6, 0.9, ns(vec2(p.x * 6.0, 0.0))) * smoothstep(3.3, 1.2, wp.y);
+	float e = fbm(p * 1.3 + 7.0) + 0.12 * smoothstep(1.5, 0.3, wp.y);
+	float peel = smoothstep(0.64, 0.66, e);
+	float rim = smoothstep(0.6, 0.64, e) * (1.0 - peel);
+	vec2 b = vec2(p.x / 0.23 + 0.5 * mod(floor(p.y / 0.075), 2.0), p.y / 0.075);
+	vec3 brick = mix(vec3(0.5, 0.24, 0.15), vec3(0.64, 0.34, 0.21), h2(floor(b)));
+	brick = mix(brick, vec3(0.58, 0.54, 0.48), min(step(0.9, fract(b.x)) + step(0.8, fract(b.y)), 1.0));
+	col = mix(col * (1.0 - 0.4 * rim), brick, peel);
+	col = mix(col, vec3(0.42, 0.41, 0.38) * (0.85 + 0.3 * ns(p * 7.0)), step(wp.y, 0.45));
+	ALBEDO = col;
+}
+"""
+
+## Rohan's house (10 x 8 m, door to +z), built from parts so it has real windows, a door and wear.
+func _home() -> void:
+	var g := group(0, 0)
+	var plaster := ShaderMaterial.new()
+	plaster.shader = Shader.new()
+	plaster.shader.code = PLASTER
+	var wood := std(0x5b3e26, 0.8)
+	var iron := std(0x2b2724, 0.5)
+	var cement := std(0x8d887d, 0.9)
+	var paint := std(0x3e6866, 0.7)
+	box(10, 3.2, 8, plaster, 12, 1.6, 8, g)
+	# roof: plaster gables under two tiled slopes, ridge cap, fascia
+	prism(10.0, 2.3, 9.0, plaster, 12, 3.2, 8, g)
+	var tiles := pbr("grey_roof_tiles", 0.5, Color(1.05, 0.6, 0.42))
+	var th := atan2(2.3, 4.5)
+	for sd in [1, -1]:
+		var n := Vector3(0, cos(th), sin(th) * sd)
+		var s := box(10.8, 0.12, 5.12, tiles, 12, 0, 0, g)
+		s.position = Vector3(12, 3.2 + 1.15, 8 + 2.25 * sd) + n * 0.07
+		s.rotation.x = th * sd
+		box(10.9, 0.2, 0.05, wood, 12, 3.15, 8 + 4.55 * sd, g)
+	box(11.0, 0.14, 0.34, std(0x6a3121, 0.8), 12, 5.56, 8, g)
+	# broken tiles: holes and slipped tiles on the slopes, pieces on the ground
+	var hole := std(0x17110e, 1.0)
+	var tile := std(0x93472f, 0.8)
+	for t in [[8.6, 0.35, 1, 0.7, 0.5], [14.9, 0.6, 1, 0.5, 0.45], [10.8, 0.25, -1, 0.9, 0.55], [15.6, 0.7, -1, 0.45, 0.4], [9.3, 0.8, 1, 0.35, 0.3]]:
+		var n := Vector3(0, cos(th), sin(th) * t[2])
+		var at := Vector3(t[0], 3.2 + 2.3 * t[1], 8 + 4.5 * (1.0 - t[1]) * t[2])
+		var h := box(t[3], 0.02, t[4], hole, 0, 0, 0, g)
+		h.position = at + n * 0.14
+		h.rotation.x = th * t[2]
+		var sl := box(0.32, 0.04, 0.42, tile, 0, 0, 0, g)
+		sl.position = at + n * 0.17 + Vector3(t[3] * 0.6, 0, 0)
+		sl.rotation = Vector3(th * t[2], 0.5, 0.15)
+	for p in [[8.2, 13.6, 0.4], [8.9, 14.2, 2.1], [15.6, 13.4, 1.0], [7.6, 13.1, 2.7], [16.4, 14.0, 0.2]]:
+		box(0.26, 0.03, 0.2, tile, p[0], 0.015, p[1], g).rotation = Vector3(0.1, p[2], 0.08)
+	# chimney with soot
+	box(0.8, 2.0, 0.8, plaster, 15, 4.8, 6, g)
+	box(0.9, 0.12, 0.9, std(0x2a2623, 0.9), 15, 5.86, 6, g)
+	# windows: frame, cross bars, sill, lintel, iron grill, shutters (glass glows at night)
+	var shutter := std(0x52705a, 0.8)
+	for w in [[9.2, 12, 0.0, 1], [14.8, 12, 0.0, 2], [10, 4, PI, 0], [14, 4, PI, 1], [7, 8, -PI / 2, 2], [17, 8, PI / 2, 1]]:
+		var wg := Node3D.new()
+		wg.position = Vector3(w[0], 0, w[1])
+		wg.rotation.y = w[2]
+		g.add_child(wg)
+		box(1.0, 1.0, 0.03, _night_mat, 0, 1.5, 0.02, wg)
+		for f in [[1.2, 0.09, 0, 2.04], [1.2, 0.09, 0, 0.96], [0.09, 1.1, -0.56, 1.5], [0.09, 1.1, 0.56, 1.5], [0.05, 1.0, 0, 1.5], [1.0, 0.05, 0, 1.75]]:
+			box(f[0], f[1], 0.1, wood, f[2], f[3], 0.05, wg)
+		box(1.45, 0.07, 0.24, cement, 0, 0.88, 0.1, wg)
+		box(1.45, 0.14, 0.06, cement, 0, 2.16, 0.03, wg)
+		for i in 6:
+			box(0.022, 1.04, 0.022, iron, -0.45 + i * 0.18, 1.5, 0.14, wg)
+		for y in [1.2, 1.8]:
+			box(1.1, 0.03, 0.012, iron, 0, y, 0.15, wg)
+		if w[3] >= 1:   # one shutter open flat against the wall
+			box(0.5, 1.05, 0.04, shutter, -0.88, 1.5, 0.04, wg)
+		if w[3] == 2:   # the other hangs off one hinge
+			var hs := box(0.5, 1.05, 0.04, shutter, 0.9, 1.45, 0.12, wg)
+			hs.rotation = Vector3(0, -0.5, 0.12)
+	# door: frame, two painted leaves with panels, iron latch, bare wood where the paint flaked off
+	var dg := group(12, 12, g)
+	for f in [[0.11, 2.3, -0.72, 1.35], [0.11, 2.3, 0.72, 1.35], [1.55, 0.12, 0, 2.5]]:
+		box(f[0], f[1], 0.16, wood, f[2], f[3], 0.05, dg)
+	box(1.32, 2.2, 0.05, paint, 0, 1.3, 0.03, dg)
+	box(0.02, 2.2, 0.07, std(0x1d2524), 0, 1.3, 0.04, dg)
+	for p in [[-0.33, 0.8], [0.33, 0.8], [-0.33, 1.75], [0.33, 1.75]]:
+		box(0.44, 0.7, 0.03, std(0x34595a, 0.7), p[0], p[1], 0.065, dg)
+	box(0.2, 0.035, 0.03, iron, 0.06, 1.3, 0.08, dg)
+	box(0.05, 0.08, 0.03, iron, 0.14, 1.24, 0.09, dg)
+	for p in [[-0.5, 0.45, 0.2, 0.14], [0.42, 2.15, 0.26, 0.1], [0.55, 1.1, 0.12, 0.2]]:
+		box(p[2], p[3], 0.006, std(0x7a6247, 0.9), p[0], p[1], 0.083, dg)
+	box(0.1, 0.12, 0.08, std(0xdad2b2, 0.5), 0.0, 2.75, 0.06, dg)   # bulb holder over the door
+	# porch: cracked slab and step, wooden posts, rusty tin sheet on a beam
+	box(5.5, 0.2, 2.0, cement, 12, 0.1, 13, g)
+	box(1.6, 0.1, 0.4, cement, 12, 0.05, 14.2, g)
+	for c in [[10.6, 13.3, 0.7], [13.4, 12.6, -0.4]]:
+		box(c[2] * 1.2, 0.005, 0.02, std(0x3e3a35), c[0], 0.203, c[1], g).rotation.y = c[2]
+	for x in [9.5, 14.5]:
+		box(0.14, 2.6, 0.14, wood, x, 1.5, 13.85, g)
+	box(6.0, 0.1, 0.12, wood, 12, 2.82, 13.85, g)
+	var tin := Node3D.new()
+	tin.position = Vector3(12, 2.95, 13.05)
+	tin.rotation.x = 0.1
+	g.add_child(tin)
+	box(6.0, 0.03, 2.3, std(0x7b6c5e, 0.6), 0, 0, 0, tin)
+	for i in 15:
+		box(0.05, 0.03, 2.3, std(0x6e5f52, 0.6), -2.8 + i * 0.4, 0.025, 0, tin)
+	for r in [[-1.6, 0.4, 1.2], [1.9, -0.6, 0.8]]:
+		box(r[2], 0.01, r[2] * 0.6, std(0x7a3d22, 0.9), r[0], 0.045, r[1], tin)
+	# things on the porch and around the house
+	for t in [["chair_wooden", 10.3, 13.1, 0.5, 0.2], ["matka_clay_pot", 14.2, 12.35, 0.0, 0.2], ["sack_grain", 9.0, 12.45, 0.3, 0.2],
+			["sack_grain", 9.6, 12.35, 1.3, 0.2], ["bed_charpai", 16.2, 14.6, 0.25, 0.0], ["bicycle_old", 6.35, 10.2, PI / 2, 0.0]]:
+		scan("new/" + t[0], t[1], t[2], t[3], 1.0, g).position.y = t[4]
+	for mi in meshes_of(g):
+		mi.visibility_range_end = 220
+
 func _farm() -> void:
-	var home := model("house", 12, 8)
-	for w in meshes_colored(home, 0x9ec3d6):
-		w.material_override = _night_mat
+	_home()
 	var porch := _lamp(Color("ffab58"), 0.0, 11.0, Vector3(12, 2.5, 13.2), true, self)
 	porch.distance_fade_begin = 70
 	porch.distance_fade_shadow = 30
@@ -1347,9 +1497,12 @@ func _nature() -> void:
 			continue
 		var s := 0.8 + R.randf() * 0.6
 		var dead := R.randf() < 0.15
+		var r_dead := dead   # the canopy draws below follow the first roll, so R stays in step
+		if dead and fposmod(x * 3.7 + z * 1.3, 1.0) < 0.55:   # fewer bare trees; same R draws so nothing else moves
+			dead = false
 		var tree := {x = x, z = z, s = s, sy = s * (1.6 if dead else 1.0), dead = dead, hp = 4, can = [], felled = false}
 		trunks.append(tree)
-		if not dead:
+		if not r_dead:
 			for k in 3:
 				tree.can.append(canopy.size())
 				canopy.append({x = x + (R.randf() - 0.5) * 1.6 * s, y = (3 + R.randf() * 1.2) * s, z = z + (R.randf() - 0.5) * 1.6 * s, s = s * (1.3 + R.randf() * 0.6), r = R.randf() * 6})
@@ -1357,6 +1510,8 @@ func _nature() -> void:
 	# real scanned trees: two broadleaf kinds, dead ones are the same trees without leaves
 	var kinds := [scan_mesh("tree_small_02"), scan_mesh("island_tree_02")]
 	var dead_mesh := bare(kinds[0][0])
+	for k in kinds:
+		k[0] = fuller(k[0])
 	for t in trunks:
 		var kind: int = 1 if R.randf() < 0.35 else 0
 		var mi := MeshInstance3D.new()
@@ -1663,6 +1818,15 @@ func make_human(zombie: bool, _shirt := -1, _hair := true, file := "survivor_roh
 	var g := Human.new()
 	add_child(g)
 	var body := scan("new/" + file, 0, 0, 0, 1.0, g)
+	if zombie:   # grimy, bloody texture (tools/dirty_zombies.py); the clean one read as white in the sun
+		var key: String = file + "_dirty"
+		for m: MeshInstance3D in body.find_children("*", "MeshInstance3D", true, false):
+			for i in m.mesh.get_surface_count():
+				if not _mats.has(key):
+					var mat: StandardMaterial3D = m.get_active_material(i).duplicate()
+					mat.albedo_texture = load("res://assets/new/%s_dirty_bc.png" % file)
+					_mats[key] = mat
+				m.set_surface_override_material(i, _mats[key])
 	var sk: Skeleton3D = body.find_children("*", "Skeleton3D", true, false)[0]
 	var P := {g = g}
 	g.setup(body, zombie, P)
