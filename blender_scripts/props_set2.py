@@ -313,12 +313,59 @@ def build_lantern_old():
     ak.export_and_qa(objs, "lantern_old.glb", budget_tris=1000, qa_views=True)
 
 
+# ==============================================================================
+# 7. siren_pole.glb: 2.4 m iron pole, two horns (+X / -X), red switch box 0.5 x 0.35 x 0.35
+# ==============================================================================
+def build_siren_pole():
+    ak.reset_scene()
+    iron = ak.mat_rusted_metal("MAT_Siren_Iron", (0.22, 0.23, 0.23), rust_amt=0.6, scale=4.0)
+    grey = ak.mat_weathered_paint("MAT_Siren_Grey", (0.24, 0.25, 0.23), rust_amt=0.45, mud_amt=0.1)
+    red = ak.mat_weathered_paint("MAT_Siren_Red", (0.30, 0.03, 0.02), (0.22, 0.05, 0.04), rust_amt=0.4, mud_amt=0.3)
+    dark = ak.mat_rubber("MAT_Siren_Dark")
+    IR, GR, RD, DK = range(4)
+    bm = bmesh.new()
+    ak.bmesh_box(bm, 0.3, 0.3, 0.02, center=(0, 0, 0.01), mat_idx=IR)
+    for sx in (-0.11, 0.11):
+        for sy in (-0.11, 0.11):
+            ak.bmesh_cyl(bm, 0.012, 0.012, 0.03, segs=6, center=(sx, sy, 0.03), mat_idx=IR)
+    ak.bmesh_cyl(bm, 0.045, 0.04, 2.25, segs=12, center=(0, 0, 0.02 + 1.125), mat_idx=IR)
+    ak.bmesh_cyl(bm, 0.05, 0.05, 0.03, segs=12, center=(0, 0, 2.27), mat_idx=IR)
+    # top bracket and two horns
+    ak.bmesh_box(bm, 0.5, 0.06, 0.05, center=(0, 0, 2.2), mat_idx=IR)
+    for sx in (-1, 1):
+        rz = 0.0 if sx > 0 else math.pi
+        ak.bmesh_cyl(bm, 0.07, 0.07, 0.14, segs=12, center=(sx * 0.2, 0, 2.3), axis='X', mat_idx=GR)     # driver
+        ak.bmesh_cyl(bm, 0.075, 0.075, 0.02, segs=12, center=(sx * 0.13, 0, 2.3), axis='X', mat_idx=IR)
+        ak.bmesh_lathe(bm, [(0.05, 0.0), (0.07, 0.12), (0.11, 0.24), (0.15, 0.31), (0.145, 0.33)], segs=14,
+                       center=(sx * 0.27, 0, 2.3), axis='X', rot=(0, 0, rz), mat_idx=GR, close_caps=False)
+        ak.bmesh_cyl(bm, 0.04, 0.04, 0.005, segs=12, center=(sx * 0.33, 0, 2.3), axis='X', mat_idx=DK)  # throat seen from the mouth
+        beam(bm, (sx * 0.2, 0, 2.23), (sx * 0.2, 0, 2.2), 0.04, 0.04, mat_idx=IR)
+    # switch box on the front of the pole, lever on its front face
+    bz = 1.15
+    ak.bmesh_box(bm, 0.5, 0.35, 0.35, center=(0, -0.22, bz), mat_idx=RD, bevel=0.012)
+    ak.bmesh_box(bm, 0.52, 0.37, 0.03, center=(0, -0.22, bz + 0.185), mat_idx=RD)     # rain lip
+    for z in (bz - 0.1, bz + 0.1):
+        ak.bmesh_box(bm, 0.12, 0.1, 0.04, center=(0, -0.02, z), mat_idx=IR)            # clamps to the pole
+    ak.bmesh_box(bm, 0.1, 0.04, 0.16, center=(0.12, -0.415, bz), mat_idx=DK)
+    beam(bm, (0.12, -0.43, bz - 0.02), (0.12, -0.53, bz + 0.12), 0.025, 0.025, mat_idx=IR)
+    ak.bmesh_sphere(bm, 0.025, 0.025, 0.025, segs=8, rings=5, center=(0.12, -0.535, bz + 0.13), mat_idx=RD)
+    ak.bmesh_cyl(bm, 0.02, 0.02, 0.02, segs=8, center=(-0.12, -0.405, bz + 0.06), axis='Y', mat_idx=DK)
+    # conduit from the box top up the pole to the horns
+    ak.bmesh_tube(bm, [(0.08, -0.12, bz + 0.17), (0.08, -0.07, bz + 0.3), (0.05, -0.05, bz + 0.45), (0.05, -0.05, 2.15), (0.12, -0.03, 2.25)],
+                  0.012, segs=6, mat_idx=DK)
+    obj = ak.create_obj("siren_pole", bm, mats=[iron, grey, red, dark], sharp_deg=45.0)
+    # no finalize_and_place: origin stays at the pole foot, not the bbox centre (the box sticks out front)
+    ak.unwrap_and_bake([obj], "siren_pole", tex_size=1024)
+    ak.export_and_qa([obj], "siren_pole.glb", budget_tris=2500, qa_views=True)
+
+
 BUILDERS = {
     "crowbar": build_crowbar,
     "silo_metal": build_silo_metal,
     "chicken_coop": build_chicken_coop,
     "drinks_cooler": build_drinks_cooler,
     "lantern_old": build_lantern_old,
+    "siren_pole": build_siren_pole,
     "helicopter_rescue": build_helicopter_rescue,
 }
 
