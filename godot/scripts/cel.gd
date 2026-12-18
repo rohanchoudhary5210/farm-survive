@@ -31,7 +31,7 @@ void fragment() {
 	float near = 0.05 / max(max(c, max(l, r)), max(u, d));
 	vec2 b = min(SCREEN_UV, 1.0 - SCREEN_UV) / px;
 	ALBEDO = ink;
-	ALPHA = step(1.5, min(b.x, b.y)) * smoothstep(0.02, 0.07, e) * mix(0.9, 0.0, smoothstep(22.0, 95.0, near));
+	ALPHA = step(1.5, min(b.x, b.y)) * smoothstep(0.02, 0.07, e) * mix(0.7, 0.0, smoothstep(5.0, 48.0, near));
 }
 """
 
@@ -64,9 +64,9 @@ void fragment() {
 	float k = l * 7.0;
 	float step_l = (floor(k) + smoothstep(0.3, 0.7, fract(k))) / 7.0;
 	c *= mix(1.0, (step_l + 0.02) / (l + 0.02), 0.4 * smoothstep(0.02, 0.12, l) * (1.0 - smoothstep(0.55, 0.7, l)));
-	c = mix(vec3(l), c, mix(0.78, 1.25, red));
-	c = c * mix(vec3(0.86, 1.0, 1.08), vec3(1.02, 1.0, 0.94), smoothstep(0.15, 0.6, l));
-	c += vec3(0.035, 0.07, 0.09) * pow(1.0 - clamp(l, 0.0, 1.0), 5.0) * (1.0 - red);
+	c = mix(vec3(l), c, mix(0.92, 1.2, red));
+	c = c * mix(vec3(0.96, 0.98, 1.06), vec3(1.03, 1.0, 0.93), smoothstep(0.15, 0.6, l));
+	c += vec3(0.05, 0.05, 0.065) * pow(1.0 - clamp(l, 0.0, 1.0), 5.0) * (1.0 - red);
 	COLOR = vec4(c, 1.0);
 }
 """

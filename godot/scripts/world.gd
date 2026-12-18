@@ -163,16 +163,92 @@ func _fix_leaves(mesh: Mesh) -> void:
 		if not leafy or not ResourceLoader.exists(tex):
 			continue
 		if not _leaf_mats.has(m.resource_name):
-			var l: StandardMaterial3D = m.duplicate()
-			l.albedo_texture = load(tex)
-			l.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
-			l.alpha_scissor_threshold = 0.22   # low, so far-away (mipmapped) leaves don't vanish
-			l.cull_mode = BaseMaterial3D.CULL_DISABLED
-			l.backlight_enabled = true
-			l.backlight = Color(0.25, 0.3, 0.12)
-			l.resource_name = m.resource_name
-			_leaf_mats[m.resource_name] = l
+			_leaf_mats[m.resource_name] = _leaf(m, load(tex), id.contains("tree"))
 		mesh.surface_set_material(s, _leaf_mats[m.resource_name])
+
+## Leaves: crown-shaped soft light, a little sun through them, and a colour of their own for every plant.
+var _leaf_shader: Shader
+func _leaf(m: StandardMaterial3D, tex: Texture2D, tree: bool) -> ShaderMaterial:
+	if _leaf_shader == null:
+		_leaf_shader = Shader.new()
+		_leaf_shader.code = """shader_type spatial;
+render_mode cull_disabled, diffuse_toon, specular_disabled;
+uniform sampler2D tex : source_color, filter_linear_mipmap, repeat_enable;
+uniform float tree;
+varying vec3 vN; varying float vR; varying float vH;
+void vertex(){
+	vec3 o=MODEL_MATRIX[3].xyz;
+	vN=mix(vec3(0.0,1.0,0.0),normalize(VERTEX-vec3(0.2,2.3,0.7)),tree*0.85);
+	vN=normalize((MODEL_MATRIX*vec4(vN,0.0)).xyz);
+	vR=fract(sin(dot(floor(o.xz*4.0),vec2(12.9898,78.233)))*43758.5453);
+	vH=clamp(VERTEX.y/4.2,0.0,1.0);
+	float w=sin(TIME*1.5+o.x*0.35+o.z*0.25+VERTEX.x)*0.02;
+	VERTEX.xz+=vec2(w,w*0.6)*VERTEX.y*mix(1.0,0.5,tree);
+}
+void fragment(){
+	vec4 t=texture(tex,UV);
+	ALPHA=t.a; ALPHA_SCISSOR_THRESHOLD=0.22;
+	float l=dot(t.rgb,vec3(0.3,0.59,0.11));
+	vec3 tint=mix(vec3(0.36,0.45,0.13),vec3(0.52,0.5,0.14),smoothstep(0.0,0.7,vR));   // olive to yellow-green
+	tint=mix(tint,vec3(0.72,0.36,0.1),step(0.86,vR));                                // a few turning rust
+	tint=mix(vec3(0.62,0.56,0.2)*mix(0.8,1.1,vR),tint,tree);
+	ALBEDO=mix(t.rgb*1.3,tint*(0.45+2.2*l),0.75)*mix(1.0,0.75+0.45*vH,tree);
+	NORMAL=normalize((VIEW_MATRIX*vec4(vN,0.0)).xyz);
+	BACKLIGHT=ALBEDO*0.45; ROUGHNESS=0.6;
+}
+"""
+	var l := ShaderMaterial.new()
+	l.shader = _leaf_shader
+	l.set_shader_parameter("tex", tex)
+	l.set_shader_parameter("tree", 1.0 if tree else 0.0)
+	l.resource_name = m.resource_name
+	return l
+
+## Sky: two-tone painted clouds, a warm glow round the sun, a moon and stars at night.
+func sky_material() -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = Shader.new()
+	m.shader.code = """shader_type sky;
+uniform vec3 top : source_color; uniform vec3 horizon : source_color; uniform vec3 lit : source_color;
+uniform float night = 0.0; uniform float cover = 0.52;
+""" + NOISE + """
+void sky(){
+	float y=max(EYEDIR.y,0.0);
+	vec3 c=mix(horizon,top,smoothstep(0.02,0.55,y));
+	float s=max(dot(EYEDIR,LIGHT0_DIRECTION),0.0);
+	vec3 warm=mix(lit,vec3(0.5,0.6,0.95),night);
+	c+=warm*(pow(s,6.0)*0.16+pow(s,40.0)*0.2)*mix(1.0,0.5,night);
+	if(!AT_CUBEMAP_PASS){
+		if(night>0.5){
+			vec2 g=EYEDIR.xz/(y+0.3)*70.0; vec2 q=fract(g)-0.5;
+			c+=vec3(0.8,0.85,1.0)*step(0.985,h21(floor(g)+0.5))*smoothstep(0.16,0.02,length(q))*(night-0.5)*smoothstep(0.1,0.4,y);
+		}
+		float disc=smoothstep(mix(0.9993,0.9986,night),mix(0.9995,0.99875,night),s);
+		vec3 moon=vec3(0.95,0.95,0.88)*(0.75+0.35*vn(EYEDIR.xy*60.0));
+		c=mix(c,mix(vec3(2.2,1.9,1.4),moon*1.3,night),disc);
+		if(y>0.015){
+			vec2 u=EYEDIR.xz/(y+0.22)*1.5+vec2(4.0,1.0);
+			vec2 toward=normalize(LIGHT0_DIRECTION.xz)*0.16;
+			float n=fbm(u*vec2(1.0,1.3)); float n2=fbm((u+toward)*vec2(1.0,1.3));
+			float a=smoothstep(cover,cover+0.09,n)*smoothstep(0.015,0.16,y);
+			float light=smoothstep(-0.03,0.03,n-n2);
+			c=mix(c,mix(mix(horizon,top,0.45)*0.95,lit,light),a*0.85);
+		}
+	}
+	COLOR=c;
+}
+"""
+	return m
+
+## Lamps and windows that people left burning: only seen after dark.
+var _night_mat: StandardMaterial3D
+var _night_lamps: Array = []
+func set_night(k: float) -> void:
+	k = smoothstep(0.35, 0.9, k)
+	_night_mat.emission_energy_multiplier = k * 1.6
+	for l in _night_lamps:
+		l.visible = k > 0.0
+		l.light_energy = 2.6 * k
 
 ## The first mesh of a scanned model, with the node transform it sits under.
 func scan_mesh(file: String) -> Array:
@@ -199,8 +275,8 @@ func bare(mesh: Mesh) -> ArrayMesh:
 	return out
 
 ## Ground plants in 32 m chunks that are only drawn near the camera.
-func _scatter(file: String, spots: Array, view := 60.0, shadows := false, chunk := 32.0) -> void:
-	var ms: Array = scan_mesh(file)
+func _scatter(file, spots: Array, view := 60.0, shadows := false, chunk := 32.0) -> void:
+	var ms: Array = [file, Transform3D.IDENTITY] if file is Mesh else scan_mesh(file)
 	var chunks := {}
 	for s in spots:
 		var k := Vector2i(floori(s[0] / chunk), floori(s[1] / chunk))
@@ -296,8 +372,8 @@ func _classify(tex: Texture2D) -> Material:
 	img.resize(1, 1, Image.INTERPOLATE_BILINEAR)
 	var avg := img.get_pixel(0, 0)
 	var looks := [
-		[Color("e9e3d3"), "weathered_plank_siding", 0.45, Color(1.0, 0.97, 0.92)],   # house siding
-		[Color("8a5a48"), "grey_roof_tiles", 0.5, Color(0.95, 0.68, 0.58)],          # house roof
+		[Color("e9e3d3"), "weathered_plank_siding", 0.45, Color(2.1, 1.95, 1.65)],   # house siding
+		[Color("8a5a48"), "grey_roof_tiles", 0.5, Color(1.05, 0.6, 0.42)],          # house roof
 		[Color("7a3a30"), "grey_roof_tiles", 0.5, Color(0.72, 0.5, 0.45)],           # barn roof
 		[Color("a8332b"), "weathered_plank_siding", 0.45, Color(0.78, 0.22, 0.17)],  # red barn
 		[Color("8a6a45"), "weathered_brown_planks", 0.5, Color(1, 1, 1)],            # planks, fences
@@ -444,6 +520,10 @@ func build() -> void:
 	M.glass.roughness = 0.15
 	M.glass.metallic = 0.3
 	M.dark = std(0x1a1a1a, 0.6)
+	_night_mat = M.glass.duplicate()
+	_night_mat.albedo_color = hx(0x5d6f78)
+	_night_mat.emission_enabled = true
+	_night_mat.emission = Color("ff9c44")
 	_ground()
 	_farm()
 	_houses()
@@ -476,6 +556,7 @@ uniform sampler2D sand_n : hint_normal, filter_linear_mipmap_anisotropic, repeat
 varying vec3 vW;
 """ + NOISE + """
 void vertex(){ vW=(MODEL_MATRIX*vec4(VERTEX,1.0)).xyz; }
+float seg(vec2 p, vec2 a, vec2 b){ vec2 d=b-a; return length(p-a-d*clamp(dot(p-a,d)/dot(d,d),0.0,1.0)); }
 void fragment(){
 	vec2 p=vW.xz;
 	float n=fbm(p*0.05); float n2=fbm(p*0.13+7.0);
@@ -493,12 +574,20 @@ void fragment(){
 	dc=mix(dc,textureLod(dirt_c,ud,11.0).rgb*vec3(1.3,1.15,0.95),fd*0.6);
 	vec2 us=p/2.5;
 	vec3 sc=texture(sand_c,us).rgb; vec3 sn=texture(sand_n,us).rgb;
+	gc*=mix(vec3(0.62,0.78,0.56),vec3(0.98,0.86,0.68),smoothstep(0.36,0.6,fbm(p*0.028+3.0)));   // green hollows, golden rises
 	float dm=smoothstep(0.6,0.72,fbm(p*0.08+21.0))*(0.6+0.4*vn(p*0.9));
 	float rd=min(abs(p.x),abs(p.y))+(vn(p*0.7)-0.5)*1.4;
 	float road=1.0-smoothstep(2.3,3.3,rd);
+	// trodden paths from the doors to the road, and bare ploughed fields
+	float walk=min(min(seg(p,vec2(12.0,14.5),vec2(0.0,15.0)),seg(p,vec2(18.0,-16.0),vec2(12.0,0.0))),min(seg(p,vec2(-6.0,9.0),vec2(0.0,11.0)),min(seg(p,vec2(-9.0,4.0),vec2(0.0,3.0)),seg(p,vec2(-15.0,-10.0),vec2(0.0,-9.0)))));
+	road=max(road,1.0-smoothstep(0.5,1.5,walk+(vn(p*1.3)-0.5)*0.9));
+	vec2 fq=abs(vec2(abs(p.x)-21.0,p.y-27.0))-vec2(15.6,10.2);
+	float field=1.0-smoothstep(-0.2,0.5,max(fq.x,fq.y)+(vn(p*1.1)-0.5)*0.9);
+	road=max(road,field);
 	float edge=vn(p*1.7)*0.35;   // ragged grass edge
 	float wd=clamp(smoothstep(0.15+edge,0.65+edge,dm*0.85+road),0.0,1.0);
 	float rut=smoothstep(0.25,0.0,abs(abs(min(abs(p.x),abs(p.y)))-1.0)-0.15)*road;
+	dc*=mix(vec3(1.0),vec3(0.62,0.52,0.42),field);
 	vec3 c=mix(gc,dc*(1.0-rut*0.18),wd);
 	vec3 nm=mix(gn,dn,wd); float rg=mix(gr,dr,wd);
 	float ld=lakeD(p);
@@ -621,7 +710,13 @@ func _hill_forest() -> void:
 	_scatter("island_tree_02", spots[1], 420, true, 60.0)
 
 func _farm() -> void:
-	model("house", 12, 8)
+	var home := model("house", 12, 8)
+	for w in meshes_colored(home, 0x9ec3d6):
+		w.material_override = _night_mat
+	var porch := _lamp(Color("ffab58"), 0.0, 11.0, Vector3(12, 2.5, 13.2), true, self)
+	porch.distance_fade_begin = 70
+	porch.distance_fade_shadow = 30
+	_night_lamps.append(porch)
 	add_col(12, 8, 10, 8)
 	var barn := model("barn", 18, -22)
 	for n in barn.find_children("*", "Node3D", true, false):
@@ -671,13 +766,13 @@ func _farm() -> void:
 	scan("covered_car", -104, -6, 1.2)
 	add_col(-104, -6, 4.2, 4.2)
 	# tractor
-	var tr := group(26, -8)
-	box(1.4, 1, 3, std(0x3f7a3a, 0.5), 0, 1.1, 0.2, tr)
-	box(1.3, 1.4, 1.2, std(0x3f7a3a, 0.5), 0, 2, -0.8, tr)
-	for s in [-1, 1]:
-		cyl(0.85, 0.85, 0.5, 16, M.dark, s * 0.95, 0.85, -0.9, tr).rotation.z = PI / 2.0
-		cyl(0.45, 0.45, 0.35, 14, M.dark, s * 0.8, 0.45, 1.3, tr).rotation.z = PI / 2.0
+	scan("new/tractor_old", 26, -8, 0.15, 1.1)
 	add_col(26, -8, 2.4, 4)
+	# landmarks: a water tower you can steer by and one huge old tree that shades the yard
+	scan("new/water_tower_rusty", -33, -32, 0.5)
+	add_col(-33, -32, 4.7, 4.7)
+	scan("island_tree_02", -17, 7, 2.2, 3.1).position.y = -0.3
+	add_col(-17, 7, 2.2, 2.2)
 	# crop fields
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 11
@@ -685,7 +780,7 @@ func _farm() -> void:
 	for side in [-1, 1]:
 		var z := 18.0
 		while z <= 36.0:
-			box(30, 0.06, 1.3, dirt, side * 21, 0.03, z)
+			prism(30, 0.16, 1.3, dirt, side * 21, 0, z)   # a ploughed ridge
 			var x := 7.0
 			while x <= 35.0:
 				crops.append({x = side * x + rng.randf_range(-0.1, 0.1), z = z + rng.randf_range(-0.1, 0.1), s = rng.randf_range(0.7, 1.2), r = rng.randf_range(0, 6), gone = false})
@@ -694,8 +789,8 @@ func _farm() -> void:
 	crop_mm = _multi(_plant_mesh(), _wind_mat(), crops.size())
 	for i in crops.size():
 		var c: Dictionary = crops[i]
-		crop_mm.set_instance_transform(i, Transform3D(Basis(Vector3.UP, c.r).scaled(Vector3.ONE * c.s), Vector3(c.x, 0.05, c.z)))
-		crop_mm.set_instance_color(i, (hx(0xb4c24a) if rng.randf() < 0.2 else hx(0x6aa43a)).srgb_to_linear())
+		crop_mm.set_instance_transform(i, Transform3D(Basis(Vector3.UP, c.r).scaled(Vector3(1.25, 1.5, 1.25) * c.s), Vector3(c.x, 0.08, c.z)))
+		crop_mm.set_instance_color(i, (hx(0x8f8f42) if rng.randf() < 0.15 else hx(0x55783a)).srgb_to_linear())
 	# Patel farm (abandoned, west)
 	model("house_ruined", -112, 2)
 	add_col(-112, 2, 10, 8)
@@ -951,6 +1046,14 @@ func _interior(h: Dictionary) -> void:
 		put[v[0]].append(n)
 		if v[5] > 0:
 			add_col(h.x + v[1], h.z + v[3], v[5], v[6])
+	if not shop:   # a lantern still burning on the table: warm light against the cold tube
+		var lan := group(-3.3, 1.12, room)
+		lan.position.y = 0.76
+		cyl(0.07, 0.085, 0.06, 10, std(0x2a2622, 0.5), 0, 0.03, 0, lan)
+		cyl(0.05, 0.05, 0.14, 10, _glow(Color("ffa040"), 3.0), 0, 0.13, 0, lan)
+		cyl(0.03, 0.075, 0.06, 10, std(0x2a2622, 0.5), 0, 0.23, 0, lan)
+		_lamp(Color("ff9a40"), 1.5, 4.5, Vector3(0.25, 0.4, 0), false, lan)
+		put.stove_gas_two_burner.append(lan)
 	var tools := ["scrap", "med", "ammo"]
 	if shop:
 		_spot(h, "Push the counter", "Under the counter", counter + put.radio_transistor + put.biscuit_packet + put.notebook_diary, Vector2(-2.3, -0.6), Vector2(0.7, 2.7), Vector3(0.35, 0, 0), Vector3.ZERO, 9, 2.0, tools + eats)
@@ -1259,7 +1362,10 @@ func _nature() -> void:
 		var mi := MeshInstance3D.new()
 		mi.mesh = dead_mesh if t.dead else kinds[kind][0]
 		var sc: float = t.s * (1.55 if kind == 0 else 1.75) * (1.15 if t.dead else 1.0)
-		mi.transform = Transform3D(Basis(Vector3.UP, R.randf() * TAU).scaled(Vector3.ONE * sc), Vector3(t.x, -0.18 if kind == 1 else 0.0, t.z)) * kinds[kind if not t.dead else 0][1]
+		# from its place, not from R: every tree gets its own build and nothing else in the world moves
+		var wide := 0.8 + fposmod(t.x * 7.31 + t.z * 3.17, 1.0) * 0.6
+		var tall := 0.85 + fposmod(t.x * 2.93 - t.z * 5.41, 1.0) * 0.55
+		mi.transform = Transform3D(Basis(Vector3.UP, R.randf() * TAU).scaled(Vector3(wide, tall, wide) * sc), Vector3(t.x, -0.18 if kind == 1 else 0.0, t.z)) * kinds[kind if not t.dead else 0][1]
 		mi.visibility_range_end = 260
 		mi.lod_bias = 1.0
 		add_child(mi)
@@ -1309,8 +1415,26 @@ func _nature() -> void:
 			plants.fern.append(spot)
 	for k in plants:   # nothing grows through a house floor
 		plants[k] = plants[k].filter(func(s): return house_at(s[0], s[1], 0.5) == null)
+	# thick grass in drifts between the trodden ground
+	var G := RandomNumberGenerator.new()
+	G.seed = 77
+	var clump := FastNoiseLite.new()
+	clump.seed = 4
+	clump.frequency = 0.05
+	var tufts := []
+	for j in 90000:
+		var x := (G.randf() - 0.5) * 320
+		var z := (G.randf() - 0.5) * 320
+		if minf(absf(x), absf(z)) < 3.4 or clump.get_noise_2d(x, z) < -0.4 + G.randf() * 0.6 or lake_d(x, z) < 1.5:
+			continue
+		if (absf(x) > 4.5 and absf(x) < 37 and z > 16.5 and z < 37.5) or (x > 6 and x < 18 and z > 3 and z < 16) or house_at(x, z, 1.0) != null:
+			continue
+		tufts.append([x, z, 0.25 + G.randf() * 0.35, G.randf() * TAU])
+	var tuft := _tuft_mesh()
+	tuft.surface_set_material(0, _wind_mat())
+	_scatter(tuft, tufts, 48)
 	for v in 5:
-		_scatter("grass_medium_02_%d" % v, plants.grass.filter(func(s): return hash(s[0]) % 5 == v), 55)
+		_scatter("grass_medium_02_%d" % v, plants.grass.filter(func(s): return hash(s[0]) % 5 == v), 32)   # heavy scans only close by; the light tufts carry the distance
 	for v in 4:
 		_scatter("fern_02_%d" % v, plants.fern.filter(func(s): return hash(s[1]) % 4 == v), 70)
 		_scatter("shrub_03_%d" % v, plants.shrub.filter(func(s): return hash(s[1]) % 4 == v), 60)
@@ -1333,11 +1457,11 @@ void vertex(){
 	vec3 o=MODEL_MATRIX[3].xyz;
 	float w=sin(TIME*1.8+o.x*0.35+o.z*0.25)*0.5+sin(TIME*3.1+o.x*0.9)*0.15;
 	VERTEX.xz+=vec2(w,w*0.5)*VERTEX.y*0.22;
-	NORMAL=vec3(0.0,1.0,0.0);
 	vR=fract(sin(dot(o.xz,vec2(12.9898,78.233)))*43758.5453);
 }
 void fragment(){
 	ALBEDO=COLOR.rgb*mix(0.8,1.15,vR)*vec3(1.0,1.0,0.9);
+	NORMAL=normalize((VIEW_MATRIX*vec4(0.0,1.0,0.0,0.0)).xyz);   // both sides of a leaf catch the sky
 	ROUGHNESS=0.8; SPECULAR=0.2;
 }
 """
@@ -1363,7 +1487,19 @@ func _plant_mesh() -> ArrayMesh:
 		var tip := dir * L + Vector3(0, up * 0.6, 0)
 		var dark := Color(0.5, 0.62, 0.45)
 		var light := Color(1, 1, 1)
-		for v in [[base, dark], [mid + side * wd, light], [mid - side * wd, light], [mid + side * wd, light], [tip, light], [mid - side * wd, light]]:
+		var low := base.lerp(mid, 0.55) + Vector3(0, up * 0.12, 0)
+		var out := mid.lerp(tip, 0.6) + Vector3(0, up * 0.08, 0)
+		var edge := [[base, 0.012, dark], [low, wd * 0.8, dark.lerp(light, 0.5)], [mid, wd, light], [out, wd * 0.65, light], [tip, 0.004, light]]
+		var quads := []
+		for q in 4:   # a rounded leaf, darker towards the stem
+			var n0: Array = edge[q]
+			var n1: Array = edge[q + 1]
+			var a0 := [n0[0] + side * n0[1], n0[2]]
+			var a1 := [n0[0] - side * n0[1], n0[2]]
+			var b0 := [n1[0] + side * n1[1], n1[2]]
+			var b1 := [n1[0] - side * n1[1], n1[2]]
+			quads.append_array([a0, b0, a1, b0, b1, a1])
+		for v in quads:
 			st.set_color(v[1])
 			st.set_normal((Vector3.UP + dir * 0.3).normalized())
 			st.add_vertex(v[0])
@@ -1384,8 +1520,8 @@ func _tuft_mesh() -> ArrayMesh:
 		var bz := sin(a) * rr
 		var px := -sin(a) * w
 		var pz := cos(a) * w
-		var base := Color(0.2, 0.32, 0.08)
-		for v in [[bx - px, 0.0, bz - pz, base], [bx + px, 0.0, bz + pz, base], [bx + cos(a) * lean, h, bz + sin(a) * lean, Color(0.55, 0.72, 0.22)]]:
+		var base := Color(0.13, 0.15, 0.045)
+		for v in [[bx - px, 0.0, bz - pz, base], [bx + px, 0.0, bz + pz, base], [bx + cos(a) * lean, h, bz + sin(a) * lean, Color(0.42, 0.4, 0.16)]]:
 			st.set_color(v[3])
 			st.set_normal(Vector3.UP)
 			st.add_vertex(Vector3(v[0], v[1], v[2]))

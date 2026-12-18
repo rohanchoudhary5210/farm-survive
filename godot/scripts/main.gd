@@ -35,12 +35,12 @@ var save_path := "user://test_save.json" if Array(OS.get_cmdline_user_args()).an
 const P_INT := ["ammo", "med", "weapon", "shots", "noises", "wood", "water", "food", "scrap", "lures", "meals", "cloth", "bombs"]
 const P_FLOAT := ["x", "z", "a", "hp", "hunger", "thirst", "stam"]
 const CINE := [["Three days ago, the alert came."], ["Everyone drove to the shelter in town."], ["By midnight, the shelter went silent."], ["Rohan stayed on his farm."], ["He learned one rule, fast:"], ["THEY HUNT BY SOUND.", Color("ff4a3a")]]
-const C_NIGHT := Color("22332e")
-const C_DAY := Color("b4b9a4")      # heavy overcast, sick grey-green: a world nobody looks after
-const C_WARM := Color("a8785a")
-const S_NIGHT := Color("86b09c")
-const S_DAY := Color("fff0d4")
-const S_WARM := Color("ffb080")
+const C_NIGHT := Color("26345a")    # blue moonlit haze
+const C_DAY := Color("c4bda6")      # late-afternoon dust
+const C_WARM := Color("d8835a")
+const S_NIGHT := Color("8ea6ec")
+const S_DAY := Color("ffe6c4")
+const S_WARM := Color("ff9656")
 const RAIN_GREY := Color("7d8690")
 
 class Player:
@@ -190,7 +190,8 @@ var z_mark_mat: StandardMaterial3D
 var rain_fx: GPUParticles3D
 var rain_mat: StandardMaterial3D
 var part_mesh: BoxMesh
-var sky_mat: ProceduralSkyMaterial
+var sky_mat: ShaderMaterial
+var note_lamp: Light3D
 
 # testing
 var testing := false
@@ -259,6 +260,9 @@ func _shot(path: String, args: PackedStringArray) -> void:
 	if "night" in args:
 		step = 6
 		hour = 22.0
+	for a in args:   # hour=N: any time of day
+		if a.begins_with("hour="):
+			hour = float(a.substr(5))
 	if "patel" in args:
 		p.x = -92; p.z = 12; p.a = -PI / 2.0 - 0.3
 	if "facesun" in args:
@@ -311,6 +315,14 @@ func _shot(path: String, args: PackedStringArray) -> void:
 		sheet.save_png(path)
 		get_tree().quit()
 		return
+	var vp := get_viewport().get_viewport_rid()   # what one frame costs the graphics card, whatever else the computer is doing
+	RenderingServer.viewport_set_measure_render_time(vp, true)
+	var ms := []
+	for i in 60:
+		await get_tree().process_frame
+		ms.append(RenderingServer.viewport_get_measured_render_time_gpu(vp))
+	ms.sort()
+	print("GPU %.1f ms" % ms[30])
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	print("SHOT fps %d  draw calls %d  primitives %d" % [Engine.get_frames_per_second(), RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME), RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME)])
 	get_viewport().get_texture().get_image().save_png(path)
@@ -327,7 +339,7 @@ func _make_visuals() -> void:
 			m.set_surface_override_material(i, mat)
 	note = W.group(0, 0)
 	W.scan("new/notebook_diary", 0, 0, 0.5, 1.4, note)
-	W._lamp(Color("ffd9a0"), 1.2, 3.0, Vector3(0, 0.7, 0), false, note)
+	note_lamp = W._lamp(Color("ffd9a0"), 1.2, 3.0, Vector3(0, 0.7, 0), false, note)
 	siren = W.group(SIREN.x, SIREN.y)
 	W.box(0.12, 2.4, 0.12, W.std(0x5a5c58), 0, 1.2, 0, siren)
 	W.box(0.5, 0.35, 0.35, W.std(0x8a2a22), 0, 0.5, 0, siren)
@@ -350,7 +362,7 @@ func _make_visuals() -> void:
 	ah.rotation = Vector3(0, PI / 2.0, 0)
 	ah.position = Vector3(0, -0.05, 0)
 	# Rohan's fist round the handle, and a rolled-up sleeve
-	var skin := W.std(0xb07a52, 0.3)
+	var skin := W.std(0x7a5240, 0.3)
 	fist = Node3D.new()
 	fist.position = Vector3(-0.073, 0.1, 0)
 	axe.add_child(fist)
@@ -433,17 +445,20 @@ func _make_visuals() -> void:
 	rain_fx.emitting = false
 	add_child(rain_fx)
 	part_mesh = W.box_mesh(0.07, 0.07, 0.07)
+	# a faint light only the hands and tools catch, so they never sink into black
+	for m: VisualInstance3D in vm.find_children("*", "VisualInstance3D", true, false):
+		m.layers |= 2
+	var fill := W._lamp(Color("ffe8cc"), 0.3, 3.0, Vector3(-0.3, 0.35, 0.2), false, cam)
+	fill.light_cull_mask = 2
 	# real sky, sky lighting, soft contact shadows (SSAO) and a little glow
-	sky_mat = ProceduralSkyMaterial.new()
-	sky_mat.sun_angle_max = 20
-	sky_mat.sun_curve = 0.1
+	sky_mat = W.sky_material()
 	var sky := Sky.new()
 	sky.sky_material = sky_mat
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
-	env.fog_sky_affect = 0.55
+	env.fog_sky_affect = 0.0   # the sky shader ends in the fog colour by itself
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
 	env.tonemap_exposure = 1.05
 	env.ssao_enabled = true
@@ -455,7 +470,7 @@ func _make_visuals() -> void:
 	env.glow_hdr_threshold = 1.1
 	env.adjustment_enabled = true
 	env.adjustment_saturation = 0.86   # muted, natural colours
-	env.adjustment_contrast = 1.12
+	env.adjustment_contrast = 1.06
 	env.adjustment_brightness = 0.98
 	env.ssil_enabled = false            # light bouncing off the ground and walls (desktop only)
 	env.ssil_intensity = 0.7
@@ -2172,8 +2187,8 @@ func set_time(h: float) -> float:
 	var near := 14 + 76 * k
 	var far := 60 + 460 * k   # clear by day; past 420 m (where the hill trees stop) it must still be thick
 	sun.light_color = S_NIGHT.lerp(S_DAY, k).lerp(S_WARM, warm * 0.7)
-	var sun_e := 0.2 + 0.72 * k   # thin overcast: weaker sun, softer light
-	var amb_e := 1.0 - 0.3 * k
+	var sun_e := 0.9 + 0.15 * k
+	var amb_e := 2.2 - 1.15 * k   # the night sky is dark itself: lift it to moonlight
 	if rain > 0:
 		bg = bg.lerp(RAIN_GREY * (0.25 + 0.75 * k), rain * 0.7)
 		near *= 1 - 0.5 * rain
@@ -2182,15 +2197,17 @@ func set_time(h: float) -> float:
 		amb_e *= 1 - 0.25 * rain
 	env.background_color = bg
 	env.fog_light_color = bg
-	var top := Color("1c2c28").lerp(Color("6f8c8c"), k).lerp(Color("5a6f9a"), warm * 0.3)
+	var top := Color("131d42").lerp(Color("5f87a8"), k).lerp(Color("6a5a8c"), warm * 0.6)
+	var lit := Color("46527e").lerp(Color("fff0d2"), k).lerp(Color("ff9c6c"), warm * 0.8)
 	if rain > 0:
 		top = top.lerp(RAIN_GREY * (0.2 + 0.6 * k), rain * 0.8)
-	sky_mat.sky_top_color = top
-	sky_mat.sky_horizon_color = bg
-	sky_mat.ground_horizon_color = bg
-	sky_mat.ground_bottom_color = bg.darkened(0.6)
-	sky_mat.sky_energy_multiplier = 1.0
-	sky_mat.sun_angle_max = 20 if k > 0.2 else 4   # small cold moon at night
+		lit = lit.lerp(RAIN_GREY * (0.3 + 0.6 * k), rain * 0.8)
+	sky_mat.set_shader_parameter("top", top)
+	sky_mat.set_shader_parameter("horizon", bg)
+	sky_mat.set_shader_parameter("lit", lit)
+	sky_mat.set_shader_parameter("night", 1.0 - k)
+	sky_mat.set_shader_parameter("cover", 0.52 - 0.3 * rain)
+	W.set_night(1.0 - k)
 	env.fog_depth_begin = near
 	env.fog_depth_end = far
 	env.fog_depth_curve = 1.0 + 0.7 * k   # by day the haze gathers on the hills, not on the middle ground
@@ -2230,22 +2247,24 @@ func frame(dt: float) -> void:
 		cam.look_at_from_position(Vector3(cos(a) * 70, 48, sin(a) * 70), Vector3.ZERO)
 	var fx := drone_x if drone_on else p.x
 	var fz := drone_z if drone_on else p.z
-	sun.look_at_from_position(Vector3(fx + 22, 40, fz - 16), Vector3(fx, 0, fz))
 	var k := set_time(hour if mode != "title" and mode != "cine" else 8.0)
+	# low sun from the south-west: it lights the house fronts and throws long shadows; lower still at dawn and dusk
+	sun.look_at_from_position(Vector3(fx - 26, lerpf(26, 12, 1.0 - absf(k - 0.5) * 2.0), fz + 22), Vector3(fx, 0, fz))
 	if mode == "reel":   # reels: see further
 		env.fog_depth_begin += 60
 		env.fog_depth_end += 220
 	torch.light_energy = 18.0 if k < 0.45 and not drone_on and mode == "play" else 0.0
 	cel.paint.set_shader_parameter("clear", 0.0 if drone_on else 1.0)
 	var indoors: bool = not drone_on and W.house_at(p.x, p.z) != null
-	env.adjustment_saturation = 0.95 if indoors else 0.95   # washed-out world outside
-	env.tonemap_exposure = lerpf(env.tonemap_exposure, 0.62 if indoors else (2.0 if drone_on else 1.05), 1 - exp(-dt * 2.5))   # eyes adjust
+	env.adjustment_saturation = 0.95 if indoors else 0.8   # muted, earthy world outside
+	env.tonemap_exposure = lerpf(env.tonemap_exposure, 0.62 if indoors else (1.25 if drone_on else 0.95), 1 - exp(-dt * 2.5))   # eyes adjust
 	sfx.rain_gain = (0.08 if indoors else 0.22) * rain if mode == "play" or mode == "reel" else 0.0
 	rain_fx.emitting = rain > 0.02 and not indoors
 	rain_fx.visible = not indoors
 	rain_fx.amount_ratio = maxf(0.05, rain)
 	rain_mat.albedo_color.a = 0.5 * rain
 	rain_fx.global_position = cam.global_position + Vector3(0, 18, 0)
+	note_lamp.visible = not drone_on   # blows out to a white blot from above
 	vm.visible = (mode == "play" or (mode == "reel" and reel.fp)) and not drone_on
 
 # ---------- headless self-test: godot --headless -- autotest ----------

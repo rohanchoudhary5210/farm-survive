@@ -138,6 +138,21 @@ Lighting was checked from screenshots (day, drone, rain, night, Patel farm); nig
 - Quiet HUD: bars, tips and the objective fade out when they don't matter; Tab shows everything
 - `shot=` also takes `ring` and `swing`
 
+## Done 2026-12-18 (axe swing, searching houses)
+- [x] The axe swings in a diagonal arc from over the right shoulder and bites, instead of going up and down
+- [x] Whole houses can be searched by moving the furniture; things are hidden behind and under it
+
+## Trying on branch `art-upgrade` (2026-12-18): new look, not on `main`
+Git: `git checkout main` is the old look, `git checkout art-upgrade` the new one.
+- [x] Painted sky: clouds, orange-pink dusk, blue night with moon and stars. Low warm sun, long shadows
+- [x] Leaves and crops are lit from both sides (they were almost black); trees differ in colour and build
+- [x] Ploughed fields, trodden paths, greener hollows, grass tufts
+- [x] Pale farmhouse with a red-orange roof; windows and porch lamp glow at night; old tractor, water tower, one huge tree
+- [x] Lantern on the table in searchable houses; browner hand; a faint light keeps tools readable in the dark; thinner outlines
+- [x] Drone: less blown out, no white blot from the diary lamp
+- Cost: about 48 fps against 51 (GTX 1650, 720p). `shot=` now prints the GPU time and takes `hour=N`
+- Not touched: the HUD from the reference picture, zombie models, the web build
+
 ## Ideas / later
 - More story: new survivors, side quests
 - More zombie types (runner, heavy, screamer)
