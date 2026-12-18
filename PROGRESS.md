@@ -142,8 +142,8 @@ Lighting was checked from screenshots (day, drone, rain, night, Patel farm); nig
 - [x] The axe swings in a diagonal arc from over the right shoulder and bites, instead of going up and down
 - [x] Whole houses can be searched by moving the furniture; things are hidden behind and under it
 
-## Trying on branch `art-upgrade` (2026-12-18): new look, not on `main`
-Git: `git checkout main` is the old look, `git checkout art-upgrade` the new one.
+## Done 2026-12-18 (art upgrade, merged into `main`)
+The old look is commit `73d7c51`.
 - [x] Painted sky: clouds, orange-pink dusk, blue night with moon and stars. Low warm sun, long shadows
 - [x] Leaves and crops are lit from both sides (they were almost black); trees differ in colour and build
 - [x] Ploughed fields, trodden paths, greener hollows, grass tufts
