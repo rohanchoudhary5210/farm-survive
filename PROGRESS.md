@@ -154,13 +154,13 @@ The old look is commit `73d7c51`.
 - Not touched: the HUD from the reference picture, zombie models, the web build
 
 ## To do: detailing (list made 2026-12-18 from the reference picture)
-Done on branch `detailing`:
+Done:
 - [x] 1. Trees: full and leafy instead of mostly bare, a few orange. `fuller()` in world.gd adds a second, turned copy of each canopy; fewer bare trees (same R draws, so nothing else moves); the leaf shader makes some whole trees and some clumps orange
 - [x] 2. Rohan's house outside: `_home()` in world.gd builds it in place of the old box model. PLASTER shader (limewash, damp, peeling patches showing brick), tiled roof with holes and fallen tiles, 6 windows with frames, iron grilles and green shutters, painted door with padlock, porch with a tin roof, charpai, chair, matka, sacks and bicycle
 - [x] 3. Hand: thinner fingers with knuckles, pale nails, a two-piece thumb, a red thread on the wrist, a rolled cuff and a shirt sleeve (main.gd `_make_visuals`)
 - [x] 4. Zombies: `tools/dirty_zombies.py` makes `*_dirty_bc.png` (grey-olive skin, mud, blood running down); zombies use it, Zoya keeps her clean texture
 
-Done on branch `hud`:
+Done:
 - [x] 12. HUD: round compass with the objective marked on its rim (north up in the drone view), short objective that stays on screen (details and tip below it fade after 30 s), health / water / food bars with icons (stamina only while it is used), craft menu clear of the other text. Picture of everything at once: `shot=... craft`
 
 Not started:
