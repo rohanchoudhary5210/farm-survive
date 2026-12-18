@@ -39,6 +39,11 @@ const P_INT := ["ammo", "med", "weapon", "shots", "noises", "wood", "water", "fo
 const ITEMS := {water = ["Water", 1.0], food = ["Food", 0.5], med = ["Medkit", 0.3], ammo = ["Rifle rounds", 0.03], scrap = ["Scrap", 0.8], cloth = ["Cloth", 0.2],
 	wood = ["Wood", 1.0], lures = ["Lure bottle", 0.4], meals = ["Hot meal", 0.5], bombs = ["Drone bomb", 1.0]}
 const OVER := 10.0   # kg above bag_kg he can still drag along, slower and slower
+## What is left of furniture and wrecks when you break them up, by place: [name, what you get].
+const SALVAGE := {"Behind the shelf": ["shelf", {scrap = 2}], "Under the shelf": ["shelf", {scrap = 2}], "Behind the almirah": ["almirah", {scrap = 3}],
+	"Under the bed": ["bed", {wood = 2, cloth = 1}], "Under the table": ["table", {wood = 3}], "Under the counter": ["counter", {wood = 4}],
+	"Behind the trunk": ["trunk", {scrap = 2}], "Behind the cooler": ["cooler", {scrap = 3}], "wreck": ["wreck", {scrap = 3}]}
+const BREAK_T := 4.0   # seconds of hammering
 const FIND_T := 0.7   # seconds to find one thing
 const P_FLOAT := ["x", "z", "a", "hp", "hunger", "thirst", "stam"]
 const CINE := [["Three days ago, the alert came."], ["Everyone drove to the shelter in town."], ["By midnight, the shelter went silent."], ["Rohan stayed on his farm."], ["He learned one rule, fast:"], ["THEY HUNT BY SOUND.", Color("ff4a3a")]]
@@ -80,6 +85,7 @@ class Player:
 	var cloth := 0
 	var bombs := 0
 	var silencer := false
+	var crowbar := false
 	var bag_kg := 20.0     # carried without slowing down
 	var stam := 100.0     # sprinting burns it; walking gets it back
 	var winded := false
@@ -179,6 +185,9 @@ var capture_ms := 0
 
 # visuals
 var PH: Dictionary                 # Rohan's body, seen from the drone
+var axe_m: Node3D
+var bar_m: Node3D
+var hold_done := false             # finished here: E has to be let go before breaking the same thing up
 var vm: Node3D                     # first-person weapons
 var axe: Node3D
 var fist: Node3D
@@ -303,6 +312,13 @@ func _shot(path: String, args: PackedStringArray) -> void:
 		p.wood = 12; p.scrap = 6; p.cloth = 3; p.water = 2; p.food = 1
 		chest = {wood = 20, scrap = 5, food = 4}
 		open_panel({kind = "chest", x = p.x, z = p.z, r = 2.0} if "chest" in args else {kind = "loot", x = p.x, z = p.z, r = 2.0, ref = {name = "backpack", done = true, loot = {water = 2, food = 1, med = 1, scrap = 2, cloth = 2}}})
+	if "forced" in args:   # almirahs dragged out and pried open
+		for s in W.stash.filter(func(q): return q.has("lock")):
+			W.move_spot(s, 1.0)
+			W.open_lock(s.lock)
+	if "bar" in args:
+		p.crowbar = true
+		p.weapon = 2
 	if "bench" in args:
 		place_struct("bench", p.x + sin(p.a) * 2.5, p.z + cos(p.a) * 2.5)
 	if "ending" in args:
@@ -383,6 +399,9 @@ func _make_visuals() -> void:
 	var ah := W.scan("wooden_axe", 0, 0, 0, 1.0, axe)
 	ah.rotation = Vector3(0, PI / 2.0, 0)
 	ah.position = Vector3(0, -0.05, 0)
+	axe_m = ah
+	bar_m = W.crowbar(axe)   # same grip, same swing
+	bar_m.position = Vector3(-0.073, -0.06, 0)
 	# Rohan's fist round the handle, and a rolled-up sleeve
 	var skin := W.std(0x7a5240, 0.3)
 	fist = Node3D.new()
@@ -792,6 +811,7 @@ func step_enter(n: int) -> void:
 			if hour < 14: hour = 14
 			say("ROHAN", "Water. Food. Enough for a while.")
 			say("ROHAN", "There are more houses out there. Everyone left in a hurry.")
+			if not p.crowbar: say("ROHAN", "Wasn't there a crowbar by the Sharmas' front door? That would open a lot.")
 		7:
 			say("RADIO", "*static* ...anyone out there... this is Ridge Station... evacuation... *static*")
 			say("ROHAN", "Survivors! But the radio is almost dead.")
@@ -988,7 +1008,10 @@ func inter_pos(it: Dictionary):
 		"note": return Vector2(note.position.x, note.position.z) if note.visible else null
 		"lake": return Vector2(p.x, p.z) if World.lake_d(p.x, p.z) < 3.5 else null
 		"crops": return Vector2(p.x, p.z) if in_field() and not W.crops_near(p.x, p.z).is_empty() else null
-		"loot": if it.ref.has("house") and W.house_at(p.x, p.z) != it.ref.house: return null   # not through the wall
+		"pickup": if W.house_at(p.x, p.z) != null: return null   # not through the wall
+		"loot":
+			if it.ref.has("behind") and not it.ref.behind.done: return null   # the almirah has to come out first
+			if it.ref.has("house") and W.house_at(p.x, p.z) != it.ref.house: return null   # not through the wall
 	return Vector2(it.x, it.z)
 
 func inter_label(it: Dictionary) -> String:
@@ -1013,11 +1036,14 @@ func inter_label(it: Dictionary) -> String:
 		"crops": return "Hold E — Harvest crops"
 		"pickup":
 			if it.ref.taken: return ""
+			if it.ref.type == "bar": return "E — Take the crowbar"
 			return "E — Take medkit" if it.ref.type == "med" else "E — Take rifle rounds"
 		"house": return "" if it.ref.searched else "Hold E — Search the %s" % it.ref.name
 		"car": return "" if it.ref.done else "Hold E — Strip the car for scrap (noisy)"
 		"loot":
-			if it.ref.get("locked", false): return ""   # locked: has to be forced open first
+			if not salvage(it.ref).is_empty(): return "Hold E — Break up the %s (%s, noisy)" % [salvage(it.ref)[0], cost_txt(salvage(it.ref)[1])]
+			if it.ref.get("locked", false) and not it.ref.done:
+				return "Hold E — Force the %s open (LOUD)" % it.ref.name if p.crowbar else "E — The %s is locked" % it.ref.name
 			if it.ref.done: return "" if it.ref.loot.is_empty() else "E — Look again: %s" % (it.ref.place.to_lower() if it.ref.has("house") else it.ref.name)
 			if it.ref.has("house"): return "Hold E — " + it.ref.act
 			return "Hold E — Search the body" if it.ref.name == "body" else "Hold E — Search the %s" % it.ref.name
@@ -1075,6 +1101,11 @@ func inter_act(it: Dictionary) -> void:
 			pk.node.visible = false
 			sfx.pickup()
 			if pk.type == "med": p.med += 1
+			elif pk.type == "bar":
+				p.crowbar = true
+				p.weapon = 2
+				p.build = false
+				say("ROHAN", "A crowbar. Locked cupboards, car boots... and heads. (3 to hold it)")
 			else: p.ammo += 6
 		"house":
 			var h: Dictionary = it.ref
@@ -1087,8 +1118,25 @@ func inter_act(it: Dictionary) -> void:
 		"loot":
 			var s: Dictionary = it.ref
 			if s.done:
-				open_panel(it)
+				var junk := salvage(s)
+				if junk.is_empty():
+					open_panel(it)
+					return
+				W.break_spot(s)
+				sfx.thunk()
+				shake(0.08)
+				burst(s.x, 0.6, s.z, 0x8a6a48, 14, 3)
+				take_or_drop(junk[1].duplicate(), p.x, p.z, "scrap")
 				return
+			if s.get("locked", false):
+				if not p.crowbar:
+					sfx.click()
+					say("ROHAN", "Locked. I need something to pry it open.")
+					return
+				W.open_lock(s)
+				sfx.thunk()
+				sfx.hammer()
+				shake(0.08)
 			s.done = true
 			for k in s.loot.keys():
 				if s.loot[k] <= 0: s.loot.erase(k)
@@ -1100,7 +1148,7 @@ func inter_act(it: Dictionary) -> void:
 				hud.set_heard("%s: %s  (%d/%d moved)" % [s.place, "something is there" if s.loot.size() else "nothing", W.spots_done(sh), sh.spots.size()])
 				heard_t = 3.0
 			else:
-				emit_sound(s.x, s.z, 4, true)
+				emit_sound(s.x, s.z, s.get("loud", 4), true)
 				if s.name == "body": say("ROHAN", "Sorry, friend." if s.loot.size() else "Nothing on him. Not even a name.")
 				elif s.loot.is_empty(): say("ROHAN", "%s: nothing." % s.name.capitalize())
 			if s.loot.size(): open_panel(it)
@@ -1284,7 +1332,16 @@ func reach_spot(s: Dictionary, cells: Dictionary) -> bool:
 
 ## Has to be held? Something already opened only needs a tap.
 func holds(it: Dictionary) -> bool:
-	return it.has("hold") and not (it.kind == "loot" and it.ref.done)
+	if it.kind != "loot": return it.has("hold")
+	return not salvage(it.ref).is_empty() or not (it.ref.done or it.ref.get("locked", false) and not p.crowbar)
+
+func hold_time(it: Dictionary) -> float:
+	return BREAK_T if it.kind == "loot" and it.ref.done else it.hold
+
+## Searched and emptied: [name, loot] for breaking it up, or [] when there is nothing to break.
+func salvage(s: Dictionary) -> Array:
+	if not s.done or s.loot.size() or s.get("broken", false) or (s.has("lock") and not (s.lock.done and s.lock.loot.is_empty())): return []
+	return SALVAGE.get(s.get("place", s.name), [])
 
 func near_inter():
 	var best = null
@@ -1413,8 +1470,9 @@ func save_game(manual := false) -> void:
 	pd.sharp = p.sharp
 	pd.silencer = p.silencer
 	pd.bag_kg = p.bag_kg
+	pd.crowbar = p.crowbar
 	var d := {v = 1, stash = [], step = step, cp = cp, cp_save = cp_save, hour = hour, day = day, kills = kills, drone_bat = drone_bat, p = pd,
-		fences = built_fences, chest = chest, left = {}, structs = [], felled = [], crops = [], houses = [], pickups = [], cars = []}
+		fences = built_fences, chest = chest, left = {}, broken = [], structs = [], felled = [], crops = [], houses = [], pickups = [], cars = []}
 	for s in structs:
 		d.structs.append([s.id, s.x, s.z, s.get("water", 0.0), s.get("uses", 0)])
 	for i in W.trunks.size():
@@ -1430,6 +1488,7 @@ func save_game(manual := false) -> void:
 	for i in W.stash.size():
 		if W.stash[i].done:
 			d.stash.append(i)
+			if W.stash[i].get("broken", false): d.broken.append(i)
 			if W.stash[i].loot.size(): d.left[str(i)] = W.stash[i].loot   # opened, but not emptied
 	var f := FileAccess.open(save_path, FileAccess.WRITE)
 	if f == null:
@@ -1499,15 +1558,18 @@ func load_game() -> bool:
 		if W.stash[i].done:
 			W.stash[i].loot = ints(d.get("left", {}).get(str(i), {}))
 			W.stash[i].erase("seen")
+			W.open_lock(W.stash[i])
 	chest = ints(d.get("chest", {}))
 	for h in W.houses:
 		for s in h.spots:
 			if s.done: W.move_spot(s, 1.0)
+	for i in d.get("broken", []): W.break_spot(W.stash[int(i)])
 	for k in P_INT: p.set(k, int(d.p.get(k, 0)))
 	for k in P_FLOAT: p.set(k, float(d.p.get(k, 100.0)))
 	p.sharp = d.p.sharp
 	p.silencer = d.p.get("silencer", false)
 	p.bag_kg = d.p.get("bag_kg", 20.0)
+	p.crowbar = d.p.get("crowbar", false)
 	hour = d.hour
 	day = int(d.day)
 	kills = int(d.kills)
@@ -1793,6 +1855,10 @@ func key(k: int) -> void:
 		KEY_2:
 			p.weapon = 1
 			p.build = false
+		KEY_3:
+			if p.crowbar:
+				p.weapon = 2
+				p.build = false
 		KEY_Q:
 			if p.med > 0 and p.hp < 100:
 				p.med -= 1
@@ -1838,8 +1904,9 @@ func axe_lands() -> void:
 		if d < 1.9 and facing(z.x, z.z) < 0.9:
 			z.hp -= 1
 			z.hit_t = 0.15
-			z.x += (z.x - p.x) / d * 0.8
-			z.z += (z.z - p.z) / d * 0.8
+			var push := 1.6 if p.weapon == 2 else 0.8   # the crowbar shoves them back further
+			z.x += (z.x - p.x) / d * push
+			z.z += (z.z - p.z) / d * push
 			hit = true
 			burst(z.x, 1.3, z.z, 0x5a1010, 7)
 	axe_bite = hit
@@ -1847,7 +1914,7 @@ func axe_lands() -> void:
 		sfx.thunk()
 		emit_sound(p.x, p.z, 5, true)
 		shake(0.06)
-	else:
+	elif p.weapon == 0:
 		var t = null
 		var td := 1e9
 		for c in W.trunks:
@@ -2019,11 +2086,11 @@ func update(dt: float) -> void:
 	else:
 		ghost.visible = false
 	# attacks / chopping / building
-	p.cd -= dt
+	p.cd -= dt * (1.4 if p.weapon == 2 else 1.0)   # lighter than the axe
 	p.swing -= dt
 	if axe_due and p.cd <= AXE_T - AXE_HIT:
 		axe_due = false
-		if p.weapon == 0 and not drone_on: axe_lands()
+		if p.weapon != 1 and not drone_on: axe_lands()
 	if mouse_down and locked() and drone_on and drone_armed:
 		drone_armed = false
 		p.bombs -= 1
@@ -2047,7 +2114,7 @@ func update(dt: float) -> void:
 				burst(g.cx, 0.8, g.cz, 0xc8a070, 6)
 			else:
 				sfx.click()
-		elif p.weapon == 0:
+		elif p.weapon != 1:
 			p.cd = AXE_T
 			p.swing = 0.25
 			axe_due = true
@@ -2181,9 +2248,11 @@ func update(dt: float) -> void:
 	PH.g.visible = drone_on
 	var moving := 1.0 if l > 0 and not drone_on else 0.0
 	rifle.visible = p.weapon == 1
-	axe.visible = p.weapon == 0
+	axe.visible = p.weapon != 1
+	axe_m.visible = p.weapon == 0
+	bar_m.visible = p.weapon == 2
 	vm.position = Vector3(0.28 + sin(p.walk * 0.5) * 0.015 * moving, -0.26 + absf(cos(p.walk * 0.5)) * 0.012 * moving, -0.48 if p.weapon == 1 and p.cd > 0.4 else -0.55)
-	swing_axe(clampf(AXE_T - p.cd, 0.0, AXE_T) if p.weapon == 0 and not p.build else AXE_T)
+	swing_axe(clampf(AXE_T - p.cd, 0.0, AXE_T) if p.weapon != 1 and not p.build else AXE_T)
 	# it drags behind when you turn
 	sway = sway.lerp(Vector2(wrapf(p.a - last_look.x, -PI, PI), p.pitch - last_look.y) / maxf(dt, 0.001), 1 - exp(-dt * 10))
 	last_look = Vector2(p.a, p.pitch)
@@ -2227,11 +2296,13 @@ func update(dt: float) -> void:
 		if heard_t <= 0: hud.heard.modulate.a = 0
 	# hold-to-interact
 	var it = near_inter()
-	var shove: bool = it != null and it.kind == "loot" and it.ref.has("house")
+	var shove: bool = it != null and it.kind == "loot" and it.ref.has("house") and not it.ref.done
+	if not held(KEY_E): hold_done = false
 	if it != hold_it:
 		hold_it = it
 		hold_t = 0
-	if it and holds(it) and held(KEY_E) and panel == null:
+		hold_done = false
+	if it and holds(it) and held(KEY_E) and panel == null and not hold_done:
 		if shove and hold_t == 0: hold_t = it.ref.k * it.hold   # let go halfway and it stays halfway
 		hold_t += dt
 		if shove:
@@ -2241,8 +2312,16 @@ func update(dt: float) -> void:
 			if scrape_t <= 0:
 				scrape_t = 0.16
 				sfx.noise(0.2, 260 + randf() * 160, 0.03 * it.ref.loud)
-		if hold_t >= it.hold:
+		elif it.kind == "loot" and it.ref.done and p.cd <= 0:   # breaking it up: blow after blow
+			p.cd = AXE_T
+			axe_bite = true
+			if p.weapon == 1: p.weapon = 0
+			sfx.chop()
+			emit_sound(p.x, p.z, 12, true)
+			shake(0.03)
+		if hold_t >= hold_time(it):
 			hold_t = 0
+			hold_done = it.kind == "loot"
 			inter_act(it)
 	else:
 		hold_t = 0
@@ -2338,6 +2417,8 @@ func hud_update() -> void:
 	var head := ""
 	if p.build:
 		head = "[color=#8dffb0][b]BUILD: %s[/b][/color] (%s) · R next · B exit\n[font_size=11]%s[/font_size]" % [pc.name, cost_txt(pc.cost), pc.tip]
+	elif p.weapon == 2:
+		head = "[b]> Crowbar[/b] (quick, opens locks)"
 	elif p.weapon == 0:
 		head = "[b]> Axe[/b] (quiet, chops trees)"
 	else:
@@ -2369,7 +2450,7 @@ func hud_update() -> void:
 	if panel != null: hud.loot.text = panel_text()
 	hud.prompt.text = "" if panel != null else inter_label(it) if it else ("" if locked() or drone_on or shooting else "Click to look around")
 	hud.pbar.visible = it != null and holds(it) and panel == null
-	hud.pbar.value = hold_t / it.hold if it and holds(it) else 0.0
+	hud.pbar.value = hold_t / hold_time(it) if it and holds(it) else 0.0
 	for i in W.gaps.size():
 		var g: Dictionary = W.gaps[i]
 		W.gap_marks[i].visible = not W.fence_at(g.cx, g.cz, g.horiz)
@@ -2908,15 +2989,66 @@ func autotest() -> void:
 	p.x = 0; p.z = 90
 	check(have("wood") == 4, "far from home only the bag counts")
 	p.x = at_x; p.z = at_z
+	# the crowbar: locked places, then breaking up what is empty
+	var sh: Dictionary = W.houses[0]
+	var alm: Dictionary = sh.spots.filter(func(s): return s.has("lock"))[0]
+	var kept := {}
+	for k in ITEMS:
+		kept[k] = p.get(k)
+		p.set(k, 0)
+	p.crowbar = false
+	check(reach_spot(alm.lock, walkable(sh)) and not holds(near_inter()) and salvage(alm).is_empty(), "the almirah is locked")
+	key(KEY_E)
+	check(not alm.lock.done, "no crowbar, no way in")
+	p.x = 65.3; p.z = -11.4
+	key(KEY_E)
+	check(p.crowbar and p.weapon == 2 and (near_inter() == null or near_inter().kind != "pickup"), "took the crowbar by the door")
+	reach_spot(alm.lock, walkable(sh))
+	test_keys[KEY_E] = true
+	run(2.6)
+	test_keys[KEY_E] = false
+	check(alm.lock.done and panel != null, "forced the almirah open")
+	take_all()
+	check(p.cloth > 0 and alm.lock.loot.is_empty(), "it held something")
+	var scrap1 := p.scrap
+	test_keys[KEY_E] = true
+	run(3.0)
+	check(not alm.get("broken", false), "breaking it up takes time")
+	run(1.5)
+	test_keys[KEY_E] = false
+	check(alm.get("broken", false) and p.scrap == scrap1 + 3 and not alm.col.on, "broke up the almirah (+3 scrap)")
+	run(0.1)
+	p.weapon = 2
+	var tr: Dictionary = W.trunks.filter(func(q): return not q.felled)[0]
+	var tr_hp: int = tr.hp
+	p.x = tr.x; p.z = tr.z + 1.0
+	face(tr.x, tr.z)
+	axe_lands()
+	check(tr.hp == tr_hp, "the crowbar does not chop trees")
+	for s in W.stash.filter(func(q): return q.get("locked", false) and not q.has("house")):
+		var stuck := Player.new()
+		var ok := false
+		for a in 16:   # somewhere round the car you can stand and reach the boot
+			stuck.x = s.x + cos(a * PI / 8.0) * 1.2; stuck.z = s.z + sin(a * PI / 8.0) * 1.2
+			W.collide(stuck, 0.4)
+			p.x = stuck.x; p.z = stuck.z
+			var bi = near_inter()
+			ok = ok or bi != null and is_same(bi.ref if bi.has("ref") else null, s)
+		check(ok, "car boot at %d, %d can be reached" % [s.x, s.z])
+	for k in kept: p.set(k, kept[k])
+	p.x = at_x; p.z = at_z
 	ck.ref.loot = {food = 2}
 	p.wood = 13
 	save_game(true)
 	chest = {}
 	ck.ref.loot = {}
+	alm.broken = false
+	p.crowbar = false
 	var w_saved := p.wood
 	var step_saved := step
 	p.wood = 0
 	check(has_save() and load_game() and p.wood == w_saved and step == step_saved and p.sharp and p.silencer and ck.ref.done and ck.ref.loot == {food = 2} and chest == {wood = 7, scrap = 2}, "save then load restores inventory, story step, silencer, chest, searched places and what was left in them")
+	check(alm.broken and p.crowbar, "the crowbar and the broken almirah are in the save")
 	ck.ref.loot = {}
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(save_path))
 	# death and checkpoint

@@ -215,7 +215,7 @@ void fragment(){ float d = distance(UV, vec2(0.5)); COLOR = vec4(0.8, 0.0, 0.0, 
 
 	help = _label(hud, 11, Color(1, 1, 1, 0.55))
 	pin(help, 0, 1, 14, -24)
-	help.text = "Tab craft · T throw lure · K save · WASD move · Mouse look · Click swing/shoot · Shift sprint (loud) · C crouch · V drone · 1 axe · 2 rifle (LOUD) · B build · R/wheel change piece · E interact/search · F drink · G eat · Q medkit · Esc free mouse"
+	help.text = "Tab craft · T throw lure · K save · WASD move · Mouse look · Click swing/shoot · Shift sprint (loud) · C crouch · V drone · 1 axe · 2 rifle (LOUD) · 3 crowbar · B build · R/wheel change piece · E interact/search · F drink · G eat · Q medkit · Esc free mouse"
 
 	craft_panel = _panel(hud, 0.7)
 	pin(craft_panel, 0, 0.5, 330, -260)   # beside the inventory, clear of the bars

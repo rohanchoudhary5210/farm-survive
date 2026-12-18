@@ -1239,6 +1239,44 @@ func _hide_loot(h: Dictionary) -> void:
 			var s: Dictionary = (free if free.size() else fit)[r.randi() % (free if free.size() else fit).size()]
 			s.loot[k] = s.loot.get(k, 0) + pack
 
+## Locked places with better loot: the almirah in every home and the boots of the small cars. Needs the crowbar.
+func _locks() -> void:
+	var r := RandomNumberGenerator.new()
+	r.seed = 36
+	for h in houses:
+		for s in h.spots.filter(func(q): return q.place == "Behind the almirah"):
+			var door := s.nodes[0][0].find_child("door_almirah", true, false) as Node3D
+			door.rotation.y = 0.9
+			s.lock = {name = "almirah", house = h, locked = true, act = "Force the almirah open", place = "In the almirah", x = s.x, z = s.z + s.to.z, door = door, behind = s,
+				nodes = [], to = Vector3.ZERO, rot = Vector3.ZERO, k = 0.0, loud = 18, hold = 2.2,
+				loot = {cloth = 1 + r.randi() % 2, scrap = 1 + r.randi() % 2, med = 1 if r.randf() < 0.5 else 0, ammo = 3 + r.randi() % 3 if r.randf() < 0.6 else 0}}
+			stash.append(s.lock)
+	for c in [[1.7, 74, 0.15], [128, -1.8, -PI / 2.0 + 0.3], [-2.0, -64, PI + 0.4]]:   # the hatchbacks in _wasteland()
+		stash.append({name = "car boot", locked = true, x = c[0] - sin(c[2]) * 2.2, z = c[1] - cos(c[2]) * 2.2, loud = 18, hold = 2.2,
+			loot = {scrap = 2, cloth = 2, water = 1, food = 1, med = 1 if r.randf() < 0.5 else 0, ammo = 4 if r.randf() < 0.6 else 0}})
+
+func open_lock(s: Dictionary) -> void:
+	if s.has("door"): s.door.rotation.y = 2.4
+
+## Broken up for wood and scrap: gone for good.
+func break_spot(s: Dictionary) -> void:
+	s.broken = true
+	for n in s.get("nodes", []): n[0].visible = false
+	if s.has("col"): s.col.on = false
+
+## A crowbar standing upright at y 0, hook towards +x.
+func crowbar(parent: Node) -> Node3D:
+	var g := group(0, 0, parent)
+	var paint := std(0x5e2019, 0.7)
+	var steel := std(0x8d9088, 0.35)
+	cyl(0.013, 0.013, 0.56, 8, paint, 0, 0.28, 0, g)
+	box(0.034, 0.1, 0.012, steel, 0, -0.03, 0, g)
+	for i in 5:
+		var a := PI - (i + 0.5) * 0.55
+		cyl(0.013, 0.013, 0.034, 8, paint if i < 3 else steel, 0.05 + cos(a) * 0.05, 0.56 + sin(a) * 0.05, 0, g).rotation.z = a - PI
+	box(0.014, 0.1, 0.034, steel, 0.094, 0.55, 0, g).rotation.z = 0.1
+	return g
+
 func spots_done(h: Dictionary) -> int:
 	return h.spots.filter(func(s): return s.done).size()
 
@@ -1537,6 +1575,7 @@ func _wasteland() -> void:
 		stash.append({name = bag.replace("_", " ").replace(" worn", "").replace(" small", ""), x = bx, z = bz, loot = L})
 	for h in houses:   # last, so places in older saves keep their numbers
 		stash.append_array(h.spots)
+	_locks()   # after those, same reason
 	for s in stash:
 		s.done = false
 	# what people dropped outside their houses
@@ -1838,12 +1877,17 @@ func _story_props() -> void:
 	heli.add_child(rotor)
 	box(11, 0.06, 0.35, M.dark, 0, 0, 0, rotor)
 	box(0.35, 0.06, 11, M.dark, 0, 0, 0, rotor)
-	pickups = [{type = "med", x = -20, z = -19.5}, {type = "med", x = -108, z = 7.5}, {type = "ammo", x = -124, z = 19}, {type = "med", x = 21, z = 13.5}]
+	pickups = [{type = "med", x = -20, z = -19.5}, {type = "med", x = -108, z = 7.5}, {type = "ammo", x = -124, z = 19}, {type = "med", x = 21, z = 13.5},
+		{type = "bar", x = 65.3, z = -12.25}]   # by the Sharmas' door. New ones go at the end: saves store the numbers
 	for pk in pickups:
 		pk.taken = false
 		pk.node = group(pk.x, pk.z)
 		if pk.type == "med":
 			scan("medical_box", 0, 0, 0.3, 1.3, pk.node)
+		elif pk.type == "bar":
+			var cb := crowbar(pk.node)
+			cb.position.y = 0.07
+			cb.rotation.x = -0.22
 		else:
 			scan("ammo_box", 0, 0, 0.5, 2.2, pk.node)
 	# campfire lights made up front so placing a fire never hitches
