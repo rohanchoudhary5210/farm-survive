@@ -8,10 +8,12 @@ import bpy
 import bmesh
 from mathutils import Vector, Matrix, Euler
 
-OUTPUT_DIR = r"c:\Users\Asus\Downloads\Farm survive\Farm survive\godot\assets\new"
-PREVIEW_DIR = r"C:\Users\Asus\.gemini\antigravity\brain\37a96701-c896-4ad4-a26e-81f407e97f20\scratch\previews"
-TEX_DIR = r"C:\Users\Asus\.gemini\antigravity\brain\37a96701-c896-4ad4-a26e-81f407e97f20\scratch\baked_tex"
-POLYHAVEN_DIR = r"c:\Users\Asus\Downloads\Farm survive\Farm survive\godot\textures"
+_PROJ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_TMP = os.path.join(os.environ.get("TEMP", os.path.expanduser("~")), "farm_assets")
+OUTPUT_DIR = os.path.join(_PROJ, "godot", "assets", "new")
+PREVIEW_DIR = os.path.join(_TMP, "previews")
+TEX_DIR = os.path.join(_TMP, "baked_tex")
+POLYHAVEN_DIR = os.path.join(_PROJ, "godot", "textures")
 
 for _d in (OUTPUT_DIR, PREVIEW_DIR, TEX_DIR):
     os.makedirs(_d, exist_ok=True)
