@@ -159,15 +159,18 @@ Done:
 - [x] 2. Rohan's house outside: `_home()` in world.gd builds it in place of the old box model. PLASTER shader (limewash, damp, peeling patches showing brick), tiled roof with holes and fallen tiles, 6 windows with frames, iron grilles and green shutters, painted door with padlock, porch with a tin roof, charpai, chair, matka, sacks and bicycle
 - [x] 3. Hand: thinner fingers with knuckles, pale nails, a two-piece thumb, a red thread on the wrist, a rolled cuff and a shirt sleeve (main.gd `_make_visuals`)
 - [x] 4. Zombies: `tools/dirty_zombies.py` makes `*_dirty_bc.png` (grey-olive skin, mud, blood running down); zombies use it, Zoya keeps her clean texture
+- [x] 8. Vehicles: `_wreck()` in world.gd gives every scanned car, the bus and the tractor the WRECK shader (rust patches and streaks, dust rising from the wheels) and the GLASS shader (crazed cracks round an impact, some with a hole). The three story pickups are now the scanned pickup, repainted through the `paint` instance uniform (same places and colliders; Patel's truck has two headlight boxes on `truck_light_mat`, so the car alarm still flashes). `models/pickup_truck.gltf` stays for the autotest
+- [x] 5. Ground (part): tyre tread in the road ruts and dry leaves in the grass, drawn in the ground shader only within ~28 m. Pebbles were tried and dropped (cost 1 fps)
+- [x] 7. Abandoned farm (part): washing line with faded clothes beside Rohan's house (one blown down) and a hand-painted "GAON MAT JAANA / KHATRA !" board leant on the front wall
+  FPS bench (GTX 1650, 1280x720, one game at a time, before → after): house 40/39 → 40/39, road 37/37 → 37/36, forest 33/34 → 33/33, farm 40/40 → 39/40 (within ±1 noise)
 
 Done:
 - [x] 12. HUD: round compass with the objective marked on its rim (north up in the drone view), short objective that stays on screen (details and tip below it fade after 30 s), health / water / food bars with icons (stamina only while it is used), craft menu clear of the other text. Picture of everything at once: `shot=... craft`
 
 Not started:
-- [ ] 5. Ground: grass, stones, dry leaves, tyre marks along the paths
 - [ ] 6. Crops: veins, different sizes, some wilted
-- [ ] 7. Abandoned farm: scattered things, broken fence, fallen cycle, washing line, hand-written boards
-- [ ] 8. Vehicles: rust, broken glass, better shapes
+- [ ] 7. Abandoned farm, rest: broken fence, more scattered things
+- [ ] 5. Ground, rest: stones
 - [ ] 9. Indoors: old TV, calendar, photos, curtains, light through the windows
 - [ ] 10. Night: moonlight on the wet road, red or warm light in a few far houses
 - [ ] 11. Air: dust, drifting leaves, morning mist

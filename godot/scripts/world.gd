@@ -617,6 +617,16 @@ void fragment(){
 	dc*=mix(vec3(1.0),vec3(0.62,0.52,0.42),field);
 	vec3 c=mix(gc,dc*(1.0-rut*0.18),wd);
 	vec3 nm=mix(gn,dn,wd); float rg=mix(gr,dr,wd);
+	// close up only: tyre tread in the ruts, dry leaves in the grass
+	if(fd<0.88){
+		float along=abs(p.x)<abs(p.y)?p.y:p.x; float across=abs(p.x)<abs(p.y)?p.x:p.y;
+		float tyre=smoothstep(0.17,0.1,abs(abs(across)-1.0))*road*(1.0-field);
+		c*=1.0-0.22*tyre*step(0.45,fract(along*5.0+across*1.5))*step(0.3,h21(floor(vec2(along*0.5,across))));
+		vec2 lc=floor(p*3.0); vec2 lf=fract(p*3.0)-0.25-0.5*vec2(h21(lc+1.7),h21(lc+4.2));
+		lf=h21(lc)<0.5?lf:lf.yx;   // lying one way or the other
+		float leaf=smoothstep(1.0,0.75,length(lf*vec2(11.0,22.0)))*step(0.5,h21(lc+8.8))*(1.0-wd*0.7);
+		c=mix(c,mix(vec3(0.55,0.3,0.1),vec3(0.42,0.33,0.16),h21(lc+2.0)),leaf*(1.0-fd));
+	}
 	float ld=lakeD(p);
 	float shore=(1.0-smoothstep(0.0,6.0+edge*6.0,ld))*(1.0-road);
 	c=mix(c,sc,shore); nm=mix(nm,sn,shore);
@@ -858,6 +868,25 @@ func _home() -> void:
 	for t in [["chair_wooden", 10.3, 13.1, 0.5, 0.2], ["matka_clay_pot", 14.2, 12.35, 0.0, 0.2], ["sack_grain", 9.0, 12.45, 0.3, 0.2],
 			["sack_grain", 9.6, 12.35, 1.3, 0.2], ["bed_charpai", 16.2, 14.6, 0.25, 0.0], ["bicycle_old", 6.35, 10.2, PI / 2, 0.0]]:
 		scan("new/" + t[0], t[1], t[2], t[3], 1.0, g).position.y = t[4]
+	# washing line beside the house: sun-faded clothes left out, one blown down into the dirt
+	for x in [18.6, 23.0]:
+		box(0.08, 2.0, 0.08, wood, x, 1.0, 9.0, g).rotation.z = 0.04 if x < 20 else -0.06
+	box(4.4, 0.012, 0.012, iron, 20.8, 1.93, 9.0, g)
+	for c in [[19.3, 0.55, 0.75, 0xa8506a], [20.2, 0.6, 0.55, 0x55708a], [21.1, 0.45, 0.9, 0xc9b98a], [22.2, 0.5, 0.42, 0xd8d0b8]]:
+		box(c[1], c[2], 0.012, std(c[3], 0.95), c[0], 1.93 - c[2] / 2.0, 9.0, g).rotation = Vector3(0.08, 0.05, 0.03)
+	box(0.6, 0.012, 0.5, std(0x6f6a3e, 0.95), 21.6, 0.02, 9.9, g).rotation.y = 0.6
+	# warning board leant on the front wall, painted by hand
+	var bd := box(1.0, 0.55, 0.03, wood, 16.2, 0.4, 12.2, g)
+	bd.rotation.x = -0.25
+	var txt := Label3D.new()
+	txt.text = "GAON MAT JAANA\nKHATRA !"
+	txt.font_size = 40
+	txt.pixel_size = 0.003
+	txt.modulate = Color("8e1f18")
+	txt.outline_size = 0
+	txt.position = Vector3(0, 0, 0.02)
+	txt.rotation.z = 0.04
+	bd.add_child(txt)
 	for mi in meshes_of(g):
 		mi.visibility_range_end = 220
 
@@ -916,7 +945,7 @@ func _farm() -> void:
 	scan("covered_car", -104, -6, 1.2)
 	add_col(-104, -6, 4.2, 4.2)
 	# tractor
-	scan("new/tractor_old", 26, -8, 0.15, 1.1)
+	_wreck(scan("new/tractor_old", 26, -8, 0.15, 1.1), Color(0, 0, 0, 0), 0.5)
 	add_col(26, -8, 2.4, 4)
 	# landmarks: a water tower you can steer by and one huge old tree that shades the yard
 	scan("new/water_tower_rusty", -33, -32, 0.5)
@@ -948,8 +977,8 @@ func _farm() -> void:
 	add_col(-124, 14, 8, 8)
 	var patel := _pickup(-100, 16, 0x4a6a8a, 0)
 	truck_light_mat = unlit(hx(0x666655))
-	for mi in meshes_colored(patel, 0x666655):
-		mi.material_override = truck_light_mat
+	for sx in [-0.64, 0.64]:   # headlights the car alarm flashes
+		box(0.2, 0.12, 0.05, truck_light_mat, sx, 0.9, 2.36, patel)
 	_pickup(2, 62, 0x8a2a22, 0)
 	_pickup(-62, -1.5, 0xd8d8d0, PI / 2.0)
 	cars = [{x = 2.0, z = 62.0, done = false}, {x = -62.0, z = -1.5, done = false}]
@@ -957,14 +986,104 @@ func _farm() -> void:
 		box(4, 0.12, 0.1, M.wood, PF.x + 8 + i * 4, 0.5 + (i % 2) * 0.3, PF.y - 12).rotation.z = rng.randf_range(-0.3, 0.3)
 
 func _pickup(x: float, z: float, color: int, rot: float) -> Node3D:
-	var g := model("pickup_truck", x, z, rot)
-	var paint := StandardMaterial3D.new()   # car paint: a little metallic, glossy
-	paint.albedo_color = hx(color)
-	paint.metallic = 0.45
-	paint.roughness = 0.38
-	recolor(g, 0x8a2a22, paint)
+	var g := scan("new/pickup_truck_abandoned", x, z, rot)   # the scanned truck, repainted; was a box model
+	_wreck(g, hx(color))
 	add_col(x, z, 4.8 if rot else 2.2, 2.2 if rot else 4.8)
 	return g
+
+# old paint on a wreck: dust rising from the wheels, rust blooming at the seams and running down.
+# `paint` (instance) repaints the green body panels of the scanned pickup
+const WRECK := """
+shader_type spatial;
+render_mode diffuse_toon, specular_disabled;
+uniform sampler2D tex : source_color, filter_linear_mipmap_anisotropic;
+uniform sampler2D nrm : hint_normal, filter_linear_mipmap_anisotropic;
+uniform float rusty = 1.0;
+instance uniform vec4 paint = vec4(0.0);
+varying vec3 lp; varying vec3 ln;
+float h3(vec3 p){ return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+float ns(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(mix(h3(i), h3(i + vec3(1,0,0)), f.x), mix(h3(i + vec3(0,1,0)), h3(i + vec3(1,1,0)), f.x), f.y),
+		mix(mix(h3(i + vec3(0,0,1)), h3(i + vec3(1,0,1)), f.x), mix(h3(i + vec3(0,1,1)), h3(i + vec3(1,1,1)), f.x), f.y), f.z); }
+void vertex(){ lp = VERTEX + NODE_POSITION_WORLD * 0.37; ln = NORMAL; }
+void fragment(){
+	vec3 c = texture(tex, UV).rgb;
+	float lum = dot(c, vec3(0.3, 0.59, 0.11));
+	float green = smoothstep(0.015, 0.06, c.g - max(c.r, c.b));
+	c = mix(c, paint.rgb * (0.45 + lum * 1.3), green * paint.a);
+	float n = ns(lp * 2.2) * 0.6 + ns(lp * 6.5) * 0.4;
+	float y = lp.y - NODE_POSITION_WORLD.y * 0.37;
+	float rust = smoothstep(0.69, 0.74, n + 0.16 * smoothstep(0.9, 0.2, y)) * rusty;
+	float run = smoothstep(0.8, 0.95, ns(vec3(lp.x * 9.0, lp.y * 0.6, lp.z * 9.0))) * smoothstep(0.55, 0.7, ns(lp * 2.2 + vec3(0.0, 0.7, 0.0)));
+	vec3 rc = mix(vec3(0.3, 0.13, 0.06), vec3(0.56, 0.27, 0.1), ns(lp * 24.0));
+	c = mix(c, rc, max(rust, run * 0.7 * rusty));
+	float dust = smoothstep(0.75, 0.05, y) * 0.6 + smoothstep(0.55, 0.95, ln.y) * 0.3;
+	c = mix(c, vec3(0.52, 0.44, 0.33) * (0.85 + 0.3 * n), clamp(dust * (0.5 + 0.6 * n), 0.0, 0.8));
+	ALBEDO = c;
+	NORMAL_MAP = texture(nrm, UV).rgb;
+	ROUGHNESS = 0.9;
+}
+"""
+# windows: smoked glass crazed with cracks round an impact, and a hole punched where it hit
+const GLASS := """
+shader_type spatial;
+render_mode diffuse_toon, specular_disabled, cull_disabled, depth_draw_always;
+varying vec3 lp;
+float h3(vec3 p){ return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+vec2 h2(vec2 p){ return fract(sin(vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)))) * 43758.5453); }
+void vertex(){ lp = VERTEX; }
+void fragment(){
+	vec3 o = NODE_POSITION_WORLD;
+	vec2 p = vec2(lp.x + lp.z, lp.y);
+	vec2 hit = vec2(h3(o) - 0.5, h3(o + 3.1) * 0.5 + 0.95) ;
+	vec2 d = p - hit;
+	float r = length(d);
+	// cells stretch outwards from the hit, so the cracks run like spokes with rings between
+	vec2 q = vec2(atan(d.y, d.x) * 2.2, log(r + 0.03) * 3.0);
+	vec2 g = floor(q); float f1 = 9.0, f2 = 9.0;
+	for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) {
+		vec2 c = g + vec2(float(i), float(j)); float l = length(c + h2(c) - q);
+		if (l < f1) { f2 = f1; f1 = l; } else if (l < f2) f2 = l;
+	}
+	float crack = (1.0 - smoothstep(0.03, 0.09, f2 - f1)) * smoothstep(1.1, 0.25, r);
+	if (h3(o + 7.0) < 0.6 && r < 0.12 + 0.22 * h2(g).x) discard;
+	ALBEDO = mix(vec3(0.05, 0.08, 0.07), vec3(0.75, 0.78, 0.76), crack);
+	ALPHA = mix(0.62, 0.92, crack);
+	ROUGHNESS = 0.3;
+}
+"""
+## Weather a scanned vehicle: rust and dust on the body, cracked or holed glass.
+func _wreck(n: Node3D, paint := Color(0, 0, 0, 0), rusty := 1.0) -> void:
+	for mi in meshes_of(n):
+		if paint.a > 0:
+			mi.set_instance_shader_parameter("paint", paint)
+		for i in mi.mesh.get_surface_count():
+			var m = mi.mesh.surface_get_material(i)
+			if not (m is BaseMaterial3D):
+				continue
+			var nm: String = m.resource_name
+			var key := "wreck_glass" if nm.contains("Glass") or nm.contains("Windscreen") else "wreck_%d_%.2f" % [m.get_instance_id(), rusty]
+			if not _mats.has(key):
+				if key == "wreck_glass":
+					_mats[key] = _shader_mat(GLASS)
+				elif m.albedo_texture and not nm.contains("Headlight"):
+					var s := _shader_mat(WRECK)
+					s.set_shader_parameter("tex", m.albedo_texture)
+					s.set_shader_parameter("nrm", m.normal_texture)
+					s.set_shader_parameter("rusty", rusty)
+					_mats[key] = s
+				else:
+					_mats[key] = m
+			mi.set_surface_override_material(i, _mats[key])
+
+var _shaders := {}
+func _shader_mat(code: String) -> ShaderMaterial:
+	if not _shaders.has(code):
+		_shaders[code] = Shader.new()
+		_shaders[code].code = code
+	var s := ShaderMaterial.new()
+	s.shader = _shaders[code]
+	return s
 
 func _houses() -> void:
 	houses = [
@@ -1342,6 +1461,8 @@ func _wasteland() -> void:
 			["pickup_truck_abandoned", -150, 1.9, PI / 2.0 + 0.15, 4.9, 2.1], ["car_hatchback_rusted", 128, -1.8, -PI / 2.0 + 0.3, 3.8, 2.0],
 			["tractor_old", -96, 30, 2.4, 2.4, 3.5], ["car_hatchback_rusted", -2.0, -64, PI + 0.4, 2.0, 3.8]]:
 		var n := scan("new/" + v[0], v[1], v[2], v[3])
+		if v[4] > 0:   # the cars, not the bikes
+			_wreck(n)
 		if v[0] == "car_hatchback_rusted":
 			var d := n.find_child("door_driver", true, false) as Node3D
 			if d: d.rotation.y = 0.6
