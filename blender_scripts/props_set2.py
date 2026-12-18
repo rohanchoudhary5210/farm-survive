@@ -114,8 +114,52 @@ def build_helicopter_rescue():
     ak.export_and_qa(objs, "helicopter_rescue.glb", budget_tris=10000, qa_views=True)
 
 
+# ==============================================================================
+# 3. silo_metal.glb: r 2.5, 9 m corrugated wall + dome = 11.5 m, ladder on the front (-Y)
+# ==============================================================================
+def build_silo_metal():
+    ak.reset_scene()
+    tin = ak.mat_rusted_metal("MAT_Silo_Tin", (0.40, 0.41, 0.40), rust_amt=0.38, scale=1.3)
+    rust = ak.mat_rusted_metal("MAT_Silo_Rust", (0.30, 0.20, 0.14))
+    bm = bmesh.new()
+    R, H, N = 2.5, 9.0, 64
+    # corrugated wall: every other column of verts pushed in 4 cm, 6 bands
+    verts = ak.bmesh_cyl(bm, R, R, H, segs=N, center=(0, 0, H / 2), mat_idx=0, cap_ends=False)
+    for v in verts:
+        a = math.atan2(v.co.y, v.co.x)
+        k = round(a / (2 * math.pi / N))
+        if k % 2:
+            v.co.x *= (R - 0.04) / R
+            v.co.y *= (R - 0.04) / R
+    for z in (0.15, 3.0, 6.0, 8.9):   # bolted seam rings, the bottom one rusty
+        ak.bmesh_cyl(bm, R + 0.03, R + 0.03, 0.12, segs=N // 2, center=(0, 0, z), mat_idx=1 if z < 1 else 0, cap_ends=False)
+    # dome 9 -> 11.3 and a vent cap to 11.5
+    ak.bmesh_lathe(bm, [(R + 0.06, H), (2.2, 9.7), (1.6, 10.4), (0.9, 10.95), (0.35, 11.25), (0.0, 11.3)], segs=32, mat_idx=0)
+    ak.bmesh_cyl(bm, 0.3, 0.3, 0.12, segs=12, center=(0, 0, 11.36), mat_idx=1)
+    ak.bmesh_cyl(bm, 0.42, 0.1, 0.1, segs=12, center=(0, 0, 11.45), mat_idx=1)
+    # concrete-ish footing ring look: low rusty skirt, and a hatch on the front
+    ak.bmesh_box(bm, 0.9, 0.06, 0.9, center=(0.9, -R + 0.02, 0.7), mat_idx=1)
+    # outside ladder on the front, offset to -X
+    lx = -0.6
+    for sx in (-0.22, 0.22):
+        ak.bmesh_box(bm, 0.05, 0.05, 10.0, center=(lx + sx, -R - 0.28, 5.2), mat_idx=1)
+    for i in range(32):
+        ak.bmesh_cyl(bm, 0.016, 0.016, 0.44, segs=6, center=(lx, -R - 0.28, 0.4 + i * 0.3), axis='X', mat_idx=1)
+    for z in (1.5, 4.5, 7.5, 9.8):   # wall brackets
+        for sx in (-0.22, 0.22):
+            ak.bmesh_box(bm, 0.04, 0.3, 0.04, center=(lx + sx, -R - 0.13, z), mat_idx=1)
+    for z in range(3, 10, 1):   # safety cage hoops from 2.5 m up
+        ak.bmesh_tube(bm, [(lx - 0.25, -R - 0.28, z), (lx - 0.35, -R - 0.75, z), (lx + 0.35, -R - 0.75, z), (lx + 0.25, -R - 0.28, z)],
+                      0.015, segs=5, mat_idx=1)
+    obj = ak.create_obj("silo_metal", bm, mats=[tin, rust], sharp_deg=50.0)
+    ak.finalize_and_place(obj)
+    ak.unwrap_and_bake([obj], "silo_metal", tex_size=1024)
+    ak.export_and_qa([obj], "silo_metal.glb", budget_tris=4000, qa_views=True)
+
+
 BUILDERS = {
     "crowbar": build_crowbar,
+    "silo_metal": build_silo_metal,
     "helicopter_rescue": build_helicopter_rescue,
 }
 
