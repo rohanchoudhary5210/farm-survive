@@ -423,6 +423,116 @@ def build_rack_steel():
     ak.export_and_qa([obj], "rack_steel.glb", budget_tris=800, qa_views=True)
 
 
+# ==============================================================================
+# 10. tube_light.glb: 1.3 m batten + end holders, child "tube" = the glass tube
+# ==============================================================================
+def build_tube_light():
+    ak.reset_scene()
+    body = ak.mat_weathered_paint("MAT_Tube_Body", (0.50, 0.49, 0.44), rust_amt=0.35, mud_amt=0.3)
+    holder = ak.mat_plastic("MAT_Tube_Holder", (0.55, 0.52, 0.44), dirt_amt=0.6)
+    bm = bmesh.new()
+    L = 1.3
+    ak.bmesh_box(bm, L - 0.1, 0.05, 0.035, center=(0, 0, 0.0175), mat_idx=0, bevel=0.006)   # batten (mounting side z=0)
+    for sx in (-1, 1):
+        ak.bmesh_box(bm, 0.03, 0.045, 0.06, center=(sx * (L / 2 - 0.015), 0, 0.03), mat_idx=1)
+        ak.bmesh_box(bm, 0.02, 0.012, 0.012, center=(sx * (L / 2 - 0.015), 0.02, 0.045), mat_idx=0)  # wire stub
+    obj = ak.create_obj("tube_light", bm, mats=[body, holder], sharp_deg=40.0)
+    bm_t = bmesh.new()
+    ak.bmesh_cyl(bm_t, 0.013, 0.013, L - 0.1, segs=10, center=(0, 0, 0), axis='X', mat_idx=0)
+    for sx in (-1, 1):   # dark burnt ends of an old tube
+        ak.bmesh_cyl(bm_t, 0.0135, 0.0135, 0.04, segs=10, center=(sx * (L / 2 - 0.07), 0, 0), axis='X', mat_idx=1)
+    tube = ak.create_obj("tube", bm_t, mats=[mat_glow("MAT_Tube_Glass", (0.92, 0.96, 1.0), 2.5), ak.mat_burnt("MAT_Tube_Ends")],
+                         parent=obj, location=(0, 0, 0.048))
+    ak.finalize_and_place(obj, children=[tube])
+    objs = [obj, tube]
+    ak.unwrap_and_bake(objs, "tube_light", tex_size=512)
+    ak.export_and_qa(objs, "tube_light.glb", budget_tris=400, qa_views=True)
+
+
+# ==============================================================================
+# 11. signal_flare.glb: 0.5 m red road flare stuck in the ground, slight lean
+# ==============================================================================
+def build_signal_flare():
+    ak.reset_scene()
+    red = ak.mat_weathered_paint("MAT_Flare_Red", (0.45, 0.04, 0.03), (0.35, 0.06, 0.04), rust_amt=0.0, mud_amt=0.45, mud_z=0.15)
+    cap = ak.mat_plastic("MAT_Flare_Cap", (0.08, 0.08, 0.08), dirt_amt=0.4)
+    wire = ak.mat_clay("MAT_Flare_Soil")
+    bm = bmesh.new()
+    lean = (0.0, 0.12, 0.0)
+    def on_axis(h):   # centres along the leaning axis so the parts stay stacked
+        return (math.sin(lean[1]) * h, 0.0, math.cos(lean[1]) * h)
+    ak.bmesh_cyl(bm, 0.019, 0.019, 0.43, segs=10, center=on_axis(0.215), rot=lean, mat_idx=0)
+    ak.bmesh_cyl(bm, 0.021, 0.021, 0.05, segs=10, center=on_axis(0.455), rot=lean, mat_idx=1)
+    ak.bmesh_cyl(bm, 0.014, 0.01, 0.02, segs=8, center=on_axis(0.49), rot=lean, mat_idx=1)
+    ak.bmesh_cyl(bm, 0.0195, 0.0195, 0.012, segs=10, center=on_axis(0.1), rot=lean, mat_idx=1)    # band
+    ak.bmesh_cyl(bm, 0.035, 0.03, 0.02, segs=10, center=(0, 0, 0.01), mat_idx=2)                # soil-crusted foot
+    obj = ak.create_obj("signal_flare", bm, mats=[red, cap, wire], sharp_deg=50.0)
+    # no finalize_and_place: origin stays where the flare enters the ground, not the bbox centre of the lean
+    ak.unwrap_and_bake([obj], "signal_flare", tex_size=512)
+    ak.export_and_qa([obj], "signal_flare.glb", budget_tris=400, qa_views=True)
+
+
+# ==============================================================================
+# 12. washing_line.glb: two wooden posts 4.4 m apart (X), 2 m tall, wire, 4 sun-faded clothes
+# ==============================================================================
+def _cloth(bm, x0, x1, z_top, h, mat_idx, seed, nx=5, nz=4, sleeves=False):
+    """A hanging sheet in the XZ plane with a soft wave in Y."""
+    rnd = random.Random(seed)
+    rows = []
+    for j in range(nz + 1):
+        z = z_top - h * j / nz
+        row = []
+        for i in range(nx + 1):
+            x = x0 + (x1 - x0) * i / nx
+            y = 0.03 * math.sin(i * 1.7 + seed) * (j / nz) + rnd.uniform(-0.01, 0.01)
+            row.append(bm.verts.new((x, y, z)))
+        rows.append(row)
+    faces = []
+    for j in range(nz):
+        for i in range(nx):
+            faces.append(bm.faces.new((rows[j][i], rows[j][i + 1], rows[j + 1][i + 1], rows[j + 1][i])))
+    if sleeves:   # short sleeves on a shirt
+        for sx, xe in ((-1, x0), (1, x1)):
+            a = bm.verts.new((xe, 0, z_top - 0.02)); b = bm.verts.new((xe, 0, z_top - 0.2))
+            c = bm.verts.new((xe + sx * 0.16, 0.01, z_top - 0.24)); d = bm.verts.new((xe + sx * 0.18, 0.01, z_top - 0.08))
+            faces.append(bm.faces.new((a, b, c, d) if sx < 0 else (a, d, c, b)))
+    for f in faces:
+        f.material_index = mat_idx
+    return faces
+
+
+def build_washing_line():
+    ak.reset_scene()
+    wood = ak.mat_wood("MAT_Line_Wood", (0.24, 0.18, 0.12), (0.12, 0.09, 0.06), grain_axis="Z", dirt=0.5)
+    wire = ak.mat_rusted_metal("MAT_Line_Wire", rust_amt=0.6)
+    c1 = ak.mat_fabric("MAT_Line_Blue", (0.30, 0.38, 0.48), dirt_amt=0.3)
+    c2 = ak.mat_fabric("MAT_Line_Rose", (0.55, 0.38, 0.36), dirt_amt=0.3)
+    c3 = ak.mat_fabric("MAT_Line_Cream", (0.62, 0.58, 0.48), dirt_amt=0.35)
+    c4 = ak.mat_fabric("MAT_Line_Green", (0.36, 0.44, 0.32), dirt_amt=0.3)
+    bm = bmesh.new()
+    S, H = 2.2, 2.0
+    for sx in (-1, 1):
+        ak.bmesh_box(bm, 0.09, 0.09, H, center=(sx * S, 0, H / 2), mat_idx=0, bevel=0.01)
+        ak.bmesh_box(bm, 0.07, 0.5, 0.06, center=(sx * S, 0, H - 0.08), mat_idx=0)   # small crossbar
+        beam(bm, (sx * S, 0, H - 0.5), (sx * S, -0.2, H - 0.12), 0.04, 0.04, mat_idx=0)
+    # wire sags 12 cm in the middle
+    pts = [(x, 0, H - 0.1 - 0.12 * (1 - (x / S) ** 2)) for x in [S * (k / 8 * 2 - 1) for k in range(9)]]
+    ak.bmesh_tube(bm, pts, 0.003, segs=4, mat_idx=1)
+    def wz(x):
+        return H - 0.1 - 0.12 * (1 - (x / S) ** 2)
+    _cloth(bm, -1.75, -1.25, wz(-1.5) - 0.01, 0.6, 2, 1, sleeves=True)       # shirt
+    _cloth(bm, -0.85, 0.05, wz(-0.4) - 0.01, 0.75, 4, 2, nx=6)               # sheet/towel
+    _cloth(bm, 0.35, 0.85, wz(0.6) - 0.01, 0.45, 3, 3)                       # towel
+    _cloth(bm, 1.15, 1.55, wz(1.35) - 0.01, 0.8, 5, 4, nx=3, nz=5)           # long cloth
+    for x in (-1.7, -1.3, -0.8, 0.0, 0.4, 0.8, 1.2, 1.5):                   # pegs
+        ak.bmesh_box(bm, 0.012, 0.018, 0.06, center=(x, 0, wz(x) - 0.01), mat_idx=0)
+    obj = ak.create_obj("washing_line", bm, mats=[wood, wire, c1, c2, c3, c4], sharp_deg=60.0)
+    # cloth is single-sided: Godot needs cull disabled on the MAT_Line_* cloth materials
+    ak.finalize_and_place(obj)
+    ak.unwrap_and_bake([obj], "washing_line", tex_size=1024)
+    ak.export_and_qa([obj], "washing_line.glb", budget_tris=2000, qa_views=True)
+
+
 BUILDERS = {
     "crowbar": build_crowbar,
     "silo_metal": build_silo_metal,
@@ -432,6 +542,9 @@ BUILDERS = {
     "siren_pole": build_siren_pole,
     "shop_counter": build_shop_counter,
     "rack_steel": build_rack_steel,
+    "tube_light": build_tube_light,
+    "signal_flare": build_signal_flare,
+    "washing_line": build_washing_line,
     "helicopter_rescue": build_helicopter_rescue,
 }
 
