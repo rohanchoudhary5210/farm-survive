@@ -31,6 +31,8 @@ var screen: Control
 var screen_box: VBoxContainer
 var skip_btn: Button
 var craft_panel: PanelContainer
+var loot_panel: PanelContainer   # what is in something you opened, or in the chest
+var loot: RichTextLabel
 var craft: RichTextLabel
 var caption: Label
 signal skip_pressed
@@ -220,6 +222,12 @@ void fragment(){ float d = distance(UV, vec2(0.5)); COLOR = vec4(0.8, 0.0, 0.0, 
 	craft = _rich(craft_panel, 14)
 	craft.custom_minimum_size = Vector2(380, 0)
 	craft_panel.visible = false
+
+	loot_panel = _panel(hud, 0.7)
+	pin(loot_panel, 0.5, 0.5, 120, -120)   # right of the crosshair
+	loot = _rich(loot_panel, 16)
+	loot.custom_minimum_size = Vector2(330, 0)
+	loot_panel.visible = false
 
 	drone_ui = Control.new()
 	drone_ui.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)

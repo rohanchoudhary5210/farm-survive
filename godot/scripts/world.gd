@@ -6,6 +6,7 @@ const LAKE := Vector2(85, 70)
 const PF := Vector2(-110, 10)        # Patel farm
 const FLARE := Vector2(0, -62)       # north meadow
 const HOME := Vector2(12, 13)        # your house door
+const CHEST := Vector2(16.1, 12.55)   # steel trunk against the front wall
 const CELL := 8.0                    # collider grid cell size (m)
 
 class Col:
@@ -892,6 +893,8 @@ func _home() -> void:
 
 func _farm() -> void:
 	_home()
+	scan("new/trunk_metal_box", CHEST.x, CHEST.y, 0, 1.3)
+	add_col(CHEST.x, CHEST.y, 1.1, 0.7)
 	var porch := _lamp(Color("ffab58"), 0.0, 11.0, Vector3(12, 2.5, 13.2), true, self)
 	porch.distance_fade_begin = 70
 	porch.distance_fade_shadow = 30

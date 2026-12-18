@@ -185,10 +185,10 @@ Zombies stay blind and only follow sounds. Nothing the story needs may be locked
 Branches: `scavenge` = shared base. A works on `scavenge-a` (own worktree), B on `scavenge-b` (main folder). Commit there; neither merges into the other.
 
 Part A (searching and carrying):
-- [ ] A1. Slow search: things turn up one at a time while E is held; letting go keeps what is left
-- [ ] A2. Choose: small list, E takes one, R takes all, Q closes; the game keeps running
-- [ ] A3. Weight: fine to 20 kg, slower above, nothing more above 30 kg. Story items weigh nothing
-- [ ] A4. Chest at Rohan's house; building and crafting on the farm use it too
+- [x] A1. Slow search: after opening something, things turn up one at a time (0.7 s each); walk away or Q and the rest stays
+- [x] A2. Choose: small list, E takes one, R takes all, Q closes; the game keeps running
+- [x] A3. Weight: fine to 20 kg, slower above, nothing more above 30 kg. Story items weigh nothing
+- [x] A4. Chest at Rohan's house; building and crafting on the farm use it too
 
 Then, also by A, after A1-A4:
 - [ ] A5. Crowbar, found after the first house. Opens locked cupboards and car boots (better loot) with a loud crack
