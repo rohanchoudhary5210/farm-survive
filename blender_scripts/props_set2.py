@@ -533,6 +533,138 @@ def build_washing_line():
     ak.export_and_qa([obj], "washing_line.glb", budget_tris=2000, qa_views=True)
 
 
+# ==============================================================================
+# 13. rohan_house.glb: 10 x 8 m walls, origin at the wall centre, red tile gable roof,
+#     front porch. Children: "door_front" (origin on its hinge), "window_glass".
+# ==============================================================================
+def _wall_x(bm, y, x0, x1, H, T, holes, mat_idx):
+    """Wall running along X at depth y, with rectangular holes (cx, w, z0, z1)."""
+    x = x0
+    for cx, w, z0, z1 in sorted(holes):
+        a, b = cx - w / 2, cx + w / 2
+        if a > x:
+            ak.bmesh_box(bm, a - x, T, H, center=((x + a) / 2, y, H / 2), mat_idx=mat_idx)
+        if z0 > 0:
+            ak.bmesh_box(bm, w, T, z0, center=(cx, y, z0 / 2), mat_idx=mat_idx)
+        ak.bmesh_box(bm, w, T, H - z1, center=(cx, y, (z1 + H) / 2), mat_idx=mat_idx)
+        x = b
+    if x1 > x:
+        ak.bmesh_box(bm, x1 - x, T, H, center=((x + x1) / 2, y, H / 2), mat_idx=mat_idx)
+
+
+def build_rohan_house():
+    ak.reset_scene()
+    wall = ak.mat_plaster_brick("MAT_House_Wall", plaster_rgb=(0.70, 0.62, 0.48), damp_h=0.8, wall_h=3.2, patch_amt=0.45)
+    tile = ak.mat_clay("MAT_House_Tile", (0.25, 0.075, 0.04), wet_amt=0.15)
+    wood = ak.mat_wood("MAT_House_Wood", (0.26, 0.17, 0.10), (0.12, 0.08, 0.05), grain_axis="Z", dirt=0.5)
+    cem = ak.mat_concrete("MAT_House_Cement", (0.46, 0.44, 0.40))
+    tin = ak.mat_rusted_metal("MAT_House_Tin", (0.34, 0.35, 0.34), rust_amt=0.55, scale=2.5)
+    brick = ak.mat_clay("MAT_House_Brick", (0.22, 0.085, 0.05), wet_amt=0.3)
+    W, D, H, T = 10.0, 8.0, 3.2, 0.25
+    hx, hy = W / 2, D / 2
+    WIN = 1.2, 0.9, 2.1          # width, sill, top
+    DOOR = 1.0, 2.1
+    bm = bmesh.new()
+    # --- walls with openings (front -Y, back +Y, sides X) ---
+    front = [(0.0, DOOR[0], 0.0, DOOR[1]), (-2.8, WIN[0], WIN[1], WIN[2]), (2.8, WIN[0], WIN[1], WIN[2])]
+    back = [(-2.0, WIN[0], WIN[1], WIN[2]), (2.0, WIN[0], WIN[1], WIN[2])]
+    _wall_x(bm, -hy + T / 2, -hx, hx, H, T, front, 0)
+    _wall_x(bm, hy - T / 2, -hx, hx, H, T, back, 0)
+    for sx in (-1, 1):   # side walls: build along X then the hole sits at the wall's middle (y=0)
+        y0, y1 = -hy + T, hy - T
+        ak.bmesh_box(bm, T, (y1 - y0) / 2 - WIN[0] / 2, H, center=(sx * (hx - T / 2), (y0 - WIN[0] / 2) / 2, H / 2), mat_idx=0)
+        ak.bmesh_box(bm, T, (y1 - y0) / 2 - WIN[0] / 2, H, center=(sx * (hx - T / 2), (y1 + WIN[0] / 2) / 2, H / 2), mat_idx=0)
+        ak.bmesh_box(bm, T, WIN[0], WIN[1], center=(sx * (hx - T / 2), 0, WIN[1] / 2), mat_idx=0)
+        ak.bmesh_box(bm, T, WIN[0], H - WIN[2], center=(sx * (hx - T / 2), 0, (WIN[2] + H) / 2), mat_idx=0)
+        # gable triangle up to the roof
+        ak.bmesh_extrude_profile_x(bm, [(-hy, H), (hy, H), (0, 5.3)], sx * hx - (T if sx > 0 else 0), sx * hx + (0 if sx > 0 else T), mat_idx=0)
+    # exposed brick plinth band, a few cm proud of the plaster, with a gap for the door
+    pb = 0.55
+    for sx in (-1, 1):
+        ak.bmesh_box(bm, hx - DOOR[0] / 2, 0.04, pb, center=(sx * (hx + DOOR[0] / 2) / 2, -hy - 0.02, pb / 2), mat_idx=5)
+        ak.bmesh_box(bm, 0.04, D + 0.08, pb, center=(sx * (hx + 0.02), 0, pb / 2), mat_idx=5)
+    ak.bmesh_box(bm, W + 0.08, 0.04, pb, center=(0, hy + 0.02, pb / 2), mat_idx=5)
+    # patches where the plaster fell off and bricks show
+    rnd = random.Random(13)
+    for px, pz, pw, ph in ((-4.1, 1.6, 0.7, 0.5), (1.6, 2.6, 0.9, 0.35), (4.2, 1.1, 0.5, 0.6)):
+        ak.bmesh_box(bm, pw, 0.03, ph, center=(px, -hy - 0.01, pz), rot=(0, rnd.uniform(-0.1, 0.1), 0), mat_idx=5)
+    ak.bmesh_box(bm, 0.03, 1.0, 0.6, center=(hx + 0.01, 2.4, 1.9), mat_idx=5)
+    ak.bmesh_box(bm, 1.1, 0.03, 0.5, center=(-3.4, hy + 0.01, 2.5), mat_idx=5)
+    # --- frames: door + windows (wood), sills (cement) ---
+    def frame(c, w, z0, z1, axis_y):   # axis_y: wall runs along X (front/back) if True
+        fw = 0.07
+        if axis_y:
+            cx, y = c
+            ak.bmesh_box(bm, w + 2 * fw, T + 0.04, fw, center=(cx, y, z1 + fw / 2), mat_idx=2)
+            for e in (-1, 1):
+                ak.bmesh_box(bm, fw, T + 0.04, z1 - z0, center=(cx + e * (w / 2 + fw / 2), y, (z0 + z1) / 2), mat_idx=2)
+            if z0 > 0:
+                ak.bmesh_box(bm, w + 0.2, T + 0.12, 0.06, center=(cx, y - 0.04 * (1 if y < 0 else -1), z0 - 0.03), mat_idx=3)
+                ak.bmesh_box(bm, 0.04, 0.05, z1 - z0, center=(cx, y, (z0 + z1) / 2), mat_idx=2)          # mullion
+                ak.bmesh_box(bm, w, 0.05, 0.04, center=(cx, y, (z0 + z1) / 2 + 0.15), mat_idx=2)
+        else:
+            x, cy = c
+            ak.bmesh_box(bm, T + 0.04, w + 2 * fw, fw, center=(x, cy, z1 + fw / 2), mat_idx=2)
+            for e in (-1, 1):
+                ak.bmesh_box(bm, T + 0.04, fw, z1 - z0, center=(x, cy + e * (w / 2 + fw / 2), (z0 + z1) / 2), mat_idx=2)
+            ak.bmesh_box(bm, T + 0.12, w + 0.2, 0.06, center=(x + 0.04 * (1 if x > 0 else -1), cy, z0 - 0.03), mat_idx=3)
+            ak.bmesh_box(bm, 0.05, 0.04, z1 - z0, center=(x, cy, (z0 + z1) / 2), mat_idx=2)
+            ak.bmesh_box(bm, 0.05, w, 0.04, center=(x, cy, (z0 + z1) / 2 + 0.15), mat_idx=2)
+    glass_panes = []
+    for cx, w, z0, z1 in front:
+        frame((cx, -hy + T / 2), w, z0, z1, True)
+        if z0 > 0:
+            glass_panes.append(((cx, -hy + T / 2, (z0 + z1) / 2), (w, 0.01, z1 - z0)))
+    for cx, w, z0, z1 in back:
+        frame((cx, hy - T / 2), w, z0, z1, True)
+        glass_panes.append(((cx, hy - T / 2, (z0 + z1) / 2), (w, 0.01, z1 - z0)))
+    for sx in (-1, 1):
+        frame((sx * (hx - T / 2), 0.0), WIN[0], WIN[1], WIN[2], False)
+        glass_panes.append(((sx * (hx - T / 2), 0, (WIN[1] + WIN[2]) / 2), (0.01, WIN[0], WIN[2] - WIN[1])))
+    # --- red tile gable roof, ridge along X, 9 m deep ---
+    RW, RD, zr, zw = W + 0.7, 4.5, 5.40, 3.27        # zw: slab centre height over the wall line
+    s = (zr - zw) / hy
+    ze = zw - (RD - hy) * s
+    for e in (-1, 1):
+        beam(bm, (0, e * RD, ze), (0, 0, zr), RW, 0.12, mat_idx=1)
+        for k in range(1, 10):   # tile courses
+            t = k / 10.0
+            yy, zz = e * RD * (1 - t), ze + (zr - ze) * t
+            ak.bmesh_box(bm, RW, 0.05, 0.035, center=(0, yy, zz + 0.075), rot=(e * -math.atan(s), 0, 0), mat_idx=1)
+    ak.bmesh_cyl(bm, 0.09, 0.09, RW, segs=8, center=(0, 0, 5.41), axis='X', mat_idx=1)   # ridge tiles
+    # chimney through the back slope at (3, 2)
+    ak.bmesh_box(bm, 0.6, 0.6, 1.6, center=(3.0, 2.0, 4.7), mat_idx=5, bevel=0.01)
+    ak.bmesh_box(bm, 0.72, 0.72, 0.08, center=(3.0, 2.0, 5.46), mat_idx=3)
+    # --- front porch: 5.5 x 2 m cement slab 0.2 high, two posts, tin roof at 2.95 ---
+    ak.bmesh_box(bm, 5.5, 2.0, 0.2, center=(0, -hy - 1.0, 0.1), mat_idx=3, bevel=0.02)
+    for sx in (-1, 1):
+        ak.bmesh_box(bm, 0.18, 0.18, 2.72, center=(sx * 2.5, -hy - 1.85, 0.2 + 1.36), mat_idx=2, bevel=0.01)
+        ak.bmesh_box(bm, 0.26, 0.26, 0.06, center=(sx * 2.5, -hy - 1.85, 0.23), mat_idx=3)
+    ak.bmesh_box(bm, 5.6, 0.14, 0.12, center=(0, -hy - 1.85, 2.86), mat_idx=2)          # front beam
+    beam(bm, (0, -hy + 0.05, 3.05), (0, -hy - 2.15, 2.92), 5.9, 0.03, mat_idx=4)       # tin sheet, avg ~2.95
+    for k in range(-14, 15):   # corrugation ribs
+        beam(bm, (k * 0.2, -hy + 0.05, 3.075), (k * 0.2, -hy - 2.15, 2.945), 0.03, 0.025, mat_idx=4)
+    obj = ak.create_obj("rohan_house", bm, mats=[wall, tile, wood, cem, tin, brick], sharp_deg=35.0)
+
+    # door: origin on the hinge (left edge seen from outside), swings around Z
+    bm_d = bmesh.new()
+    dw, dh = DOOR[0] - 0.02, DOOR[1] - 0.02
+    ak.bmesh_box(bm_d, dw, 0.05, dh, center=(dw / 2, 0, dh / 2), mat_idx=0)
+    for zz in (0.35, 1.05, 1.75):
+        ak.bmesh_box(bm_d, dw - 0.08, 0.02, 0.1, center=(dw / 2, -0.03, zz), mat_idx=0)
+    ak.bmesh_box(bm_d, 0.03, 0.04, 0.12, center=(dw - 0.1, -0.05, 1.0), mat_idx=1)        # latch
+    door = ak.create_obj("door_front", bm_d, mats=[wood, ak.mat_rusted_metal("MAT_House_Latch", rust_amt=0.7)],
+                         parent=obj, location=(-dw / 2, -hy + 0.06, 0.01))
+    bm_g = bmesh.new()
+    for c, sz in glass_panes:
+        ak.bmesh_box(bm_g, sz[0], sz[1], sz[2], center=c, mat_idx=0)
+    glass = ak.create_obj("window_glass", bm_g, mats=[ak.mat_glass("MAT_House_Glass", (0.06, 0.08, 0.075), alpha=0.55)], parent=obj)
+    # no finalize_and_place: origin must stay at the wall centre, not the bbox centre (porch sticks out front)
+    objs = [obj, door, glass]
+    ak.unwrap_and_bake(objs, "rohan_house", tex_size=1024)
+    ak.export_and_qa(objs, "rohan_house.glb", budget_tris=10000, qa_views=True)
+
+
 BUILDERS = {
     "crowbar": build_crowbar,
     "silo_metal": build_silo_metal,
@@ -545,6 +677,7 @@ BUILDERS = {
     "tube_light": build_tube_light,
     "signal_flare": build_signal_flare,
     "washing_line": build_washing_line,
+    "rohan_house": build_rohan_house,
     "helicopter_rescue": build_helicopter_rescue,
 }
 
