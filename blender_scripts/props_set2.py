@@ -56,8 +56,67 @@ def build_crowbar():
     ak.export_and_qa([obj], "crowbar.glb", budget_tris=800, qa_views=True)
 
 
+# ==============================================================================
+# 2. helicopter_rescue.glb: nose -Y, tail +Y, origin under the CABIN centre, child "rotor" at z=2.9
+# ==============================================================================
+def build_helicopter_rescue():
+    ak.reset_scene()
+    green = ak.mat_weathered_paint("MAT_Heli_Green", (0.17, 0.20, 0.11), (0.24, 0.26, 0.17), rust_amt=0.15, mud_amt=0.35)
+    metal = ak.mat_rusted_metal("MAT_Heli_Metal", (0.16, 0.17, 0.17))
+    glass = ak.mat_glass("MAT_Heli_Glass", (0.05, 0.07, 0.07), alpha=0.7)
+    G, M, W = 0, 1, 2
+    bm = bmesh.new()
+    # cabin 2.6 x 5.5: rounded nose (y -2.75..-1.35) + body box (-1.35..2.75), belly at z 0.5
+    before = set(bm.faces)
+    ak.bmesh_sphere(bm, 1.3, 1.4, 0.92, segs=18, rings=10, center=(0, -1.35, 1.4), mat_idx=G)
+    for f in set(bm.faces) - before:   # upper front of the nose is the windscreen
+        c = f.calc_center_median()
+        if c.z > 1.35 and c.y < -1.5:
+            f.material_index = W
+    ak.bmesh_box(bm, 2.6, 4.1, 1.84, center=(0, 0.7, 1.4), mat_idx=G, bevel=0.18, bevel_segs=2)
+    for sx in (-1, 1):   # side windows and the sliding door seam
+        ak.bmesh_box(bm, 0.04, 1.1, 0.6, center=(sx * 1.3, -0.6, 1.75), mat_idx=W)
+        ak.bmesh_box(bm, 0.04, 0.8, 0.5, center=(sx * 1.3, 1.6, 1.8), mat_idx=W)
+        ak.bmesh_box(bm, 0.03, 0.05, 1.4, center=(sx * 1.31, 0.3, 1.35), mat_idx=M)
+        ak.bmesh_box(bm, 0.03, 0.05, 1.4, center=(sx * 1.31, 2.3, 1.35), mat_idx=M)
+    # engine hump, exhausts and mast
+    ak.bmesh_box(bm, 1.4, 2.4, 0.55, center=(0, 0.9, 2.55), mat_idx=G, bevel=0.12, bevel_segs=1)
+    for sx in (-0.45, 0.45):
+        ak.bmesh_cyl(bm, 0.12, 0.14, 0.4, segs=10, center=(sx, 2.15, 2.6), axis='Y', mat_idx=M)
+    ak.bmesh_cyl(bm, 0.1, 0.12, 0.2, segs=10, center=(0, 0.3, 2.85), mat_idx=M)
+    # tail boom, fin, stabiliser, tail rotor (fixed)
+    ak.bmesh_cyl(bm, 0.18, 0.48, 5.4, segs=12, center=(0, 5.2, 1.85), axis='Y', mat_idx=G)
+    beam(bm, (0, 7.6, 1.9), (0, 8.15, 3.1), 0.12, 0.9, mat_idx=G)
+    ak.bmesh_box(bm, 1.8, 0.45, 0.06, center=(0, 6.9, 1.85), mat_idx=G)
+    ak.bmesh_cyl(bm, 0.12, 0.12, 0.12, segs=8, center=(0.14, 8.0, 2.7), axis='X', mat_idx=M)
+    for a in (0.3, 0.3 + math.pi * 2 / 3, 0.3 + math.pi * 4 / 3):
+        ak.bmesh_box(bm, 0.03, 0.14, 0.75, center=(0.22, 8.0 + math.sin(a) * 0.37, 2.7 + math.cos(a) * 0.37),
+                     rot=(-a, 0, 0), mat_idx=M)
+    # skids touch z=0, curl up at the front, struts up to the belly
+    for sx in (-1.15, 1.15):
+        ak.bmesh_tube(bm, [(sx, -2.75, 0.32), (sx, -2.45, 0.07), (sx, -2.0, 0.05), (sx, 2.4, 0.05)], 0.05, segs=8, mat_idx=M)
+        for y in (-1.2, 1.5):
+            ak.bmesh_tube(bm, [(sx, y, 0.05), (sx * 0.8, y, 0.62)], 0.045, segs=8, mat_idx=M)
+    heli = ak.create_obj("helicopter_rescue", bm, mats=[green, metal, glass], sharp_deg=40.0)
+
+    # main rotor: 11 m across, 4 blades, origin on the mast
+    bm_r = bmesh.new()
+    ak.bmesh_cyl(bm_r, 0.28, 0.28, 0.18, segs=12, center=(0, 0, 0.09), mat_idx=1)
+    ak.bmesh_cyl(bm_r, 0.06, 0.06, 0.3, segs=8, center=(0, 0, 0.25), mat_idx=1)
+    for i in range(4):
+        a = i * math.pi / 2 + 0.4
+        ak.bmesh_box(bm_r, 5.25, 0.34, 0.05, center=(math.cos(a) * 2.875, math.sin(a) * 2.875, 0.12 - 0.02 * 0),
+                     rot=(0.04, 0, a), mat_idx=1)
+    rotor = ak.create_obj("rotor", bm_r, mats=[green, metal], parent=heli, location=(0, 0, 2.9), sharp_deg=40.0)
+    # no finalize_and_place: it would centre the whole length, the origin must stay under the cabin
+    objs = [heli, rotor]
+    ak.unwrap_and_bake(objs, "helicopter_rescue", tex_size=1024)
+    ak.export_and_qa(objs, "helicopter_rescue.glb", budget_tris=10000, qa_views=True)
+
+
 BUILDERS = {
     "crowbar": build_crowbar,
+    "helicopter_rescue": build_helicopter_rescue,
 }
 
 
