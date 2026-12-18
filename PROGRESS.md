@@ -190,21 +190,22 @@ Part A (searching and carrying):
 - [ ] A3. Weight: fine to 20 kg, slower above, nothing more above 30 kg. Story items weigh nothing
 - [ ] A4. Chest at Rohan's house; building and crafting on the farm use it too
 
-Part B (forcing, salvaging, making):
-- [ ] B1. Crowbar, found after the first house. Opens locked cupboards and car boots (better loot) with a loud crack
-- [ ] B2. Salvage: break emptied furniture and wrecks for wood and scrap; takes time, makes noise
-- [ ] B3. Workbench (build piece). Small things are still made anywhere, tools only beside it
-- [ ] B4. Two or three new tools, each with a real use (for example a hacksaw, a bigger bag: set `p.bag_kg`)
+Then, also by A, after A1-A4:
+- [ ] A5. Crowbar, found after the first house. Opens locked cupboards and car boots (better loot) with a loud crack
+- [ ] A6. Salvage: break emptied furniture and wrecks for wood and scrap; takes time, makes noise
+- [ ] A7. Two new tools made at the workbench, each with a real use (hacksaw, bigger bag)
+
+Part B (one small job, that account has little usage left):
+- [ ] B1. Workbench: a build piece. Sharp axe and silencer are made only beside it, everything else anywhere
 
 Who touches what:
-- A owns `give()`, `inter_act` "loot"/"house", `have()`/`pay()`, the inventory text, the movement speed, and the new list panel in hud.gd
-- B owns `CRAFT`, `PIECES`, `can_craft()`/`craft()`, the craft text, and every change in world.gd
-- Both add their tests at the end of `autotest()`, under their own comment
+- B touches only, in main.gd: `PIECES`, `CRAFT`, `can_craft()`, `craft()`, `place_struct()`, a new `near_bench()` beside `near_fire()`, the craft text in `hud_update()`, and the two crafting tests
+- A owns everything else
 
 Shared rules:
 - Costs: always `have(k)`, `can_pay(cost)`, `pay(cost)`
 - `give(L)` puts loot in the bag and returns its text. After A it takes only what can be carried and leaves the rest in `L`
-- `W.stash` entry: `done` = opened, `loot` = what is still in it. `locked = true` hides it from searching; B adds its own "pry" interaction that sets `locked = false`
+- `W.stash` entry: `done` = opened, `loot` = what is still in it. `locked = true` hides it from searching; a separate "pry" interaction sets `locked = false`
 - Salvage only what is `done` with empty `loot`
 - New `W.stash` entries go at the very end: saves store their index. Do not use the shared `R` random generator for new things, it moves everything after it
 - New player values must be saved and have a default when an old save lacks them
