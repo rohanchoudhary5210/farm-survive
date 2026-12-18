@@ -871,11 +871,9 @@ func _home() -> void:
 			["sack_grain", 9.6, 12.35, 1.3, 0.2], ["bed_charpai", 16.2, 14.6, 0.25, 0.0], ["bicycle_old", 6.35, 10.2, PI / 2, 0.0]]:
 		scan("new/" + t[0], t[1], t[2], t[3], 1.0, g).position.y = t[4]
 	# washing line beside the house: sun-faded clothes left out, one blown down into the dirt
-	for x in [18.6, 23.0]:
-		box(0.08, 2.0, 0.08, wood, x, 1.0, 9.0, g).rotation.z = 0.04 if x < 20 else -0.06
-	box(4.4, 0.012, 0.012, iron, 20.8, 1.93, 9.0, g)
-	for c in [[19.3, 0.55, 0.75, 0xa8506a], [20.2, 0.6, 0.55, 0x55708a], [21.1, 0.45, 0.9, 0xc9b98a], [22.2, 0.5, 0.42, 0xd8d0b8]]:
-		box(c[1], c[2], 0.012, std(c[3], 0.95), c[0], 1.93 - c[2] / 2.0, 9.0, g).rotation = Vector3(0.08, 0.05, 0.03)
+	for mi in meshes_of(scan("new/washing_line", 20.8, 9, 0, 1.0, g)):
+		for i in mi.mesh.get_surface_count():
+			mi.mesh.surface_get_material(i).cull_mode = BaseMaterial3D.CULL_DISABLED   # cloth is one-sided
 	box(0.6, 0.012, 0.5, std(0x6f6a3e, 0.95), 21.6, 0.02, 9.9, g).rotation.y = 0.6
 	# warning board leant on the front wall, painted by hand
 	var bd := box(1.0, 0.55, 0.03, wood, 16.2, 0.4, 12.2, g)
@@ -941,28 +939,17 @@ func _farm() -> void:
 	barn_opening.visible = false
 	add_col(18, -22, 12, 10)
 	# silo
-	cyl(2.5, 2.5, 9, 20, std(0xb4b4ac, 0.5), 27.5, 4.5, -23)
-	var dome := SphereMesh.new()
-	dome.radius = 2.5
-	dome.height = 2.5
-	dome.is_hemisphere = true
-	add_mesh(dome, std(0x9a9a92, 0.4), 27.5, 9, -23)
+	scan("new/silo_metal", 27.5, -23)
 	add_col(27.5, -23, 5, 5)
 	# coop + chicken pen
-	box(5, 2.2, 4, M.wood, -22, 1.1, -22)
-	prism(5.6, 1.4, 4.6, 0x5a4030, -22, 2.2, -22)
+	scan("new/chicken_coop", -22, -22)
 	add_col(-22, -22, 5, 4)
 	for s in [[-29, -18, -15, -18], [-29, -8, -15, -8], [-29, -18, -29, -8], [-15, -18, -15, -13]]:
 		var h: bool = s[1] == s[3]
 		var l := Vector2(s[2] - s[0], s[3] - s[1]).length()
 		box(l if h else 0.06, 0.5, 0.06 if h else l, 0xc8b48a, (s[0] + s[2]) / 2.0, 0.3, (s[1] + s[3]) / 2.0)
 	# well
-	cyl(1, 1.1, 0.9, 16, 0x8a8a82, -6, 0.45, 8)
-	var wellw := std(0x1e3a48, 0.1)
-	cyl(0.75, 0.75, 0.05, 16, wellw, -6, 0.88, 8)
-	for s in [-1, 1]:
-		box(0.15, 2, 0.15, M.wood, -6 + s * 0.95, 1, 8)
-	prism(2.4, 0.7, 1.6, 0x5a4030, -6, 2, 8)
+	scan("new/well_brick", -6, 8)
 	add_col(-6, 8, 2.2, 2.2)
 	# generator
 	gen = group(-9, 3)
@@ -1220,13 +1207,9 @@ func _lamp(c: Color, e: float, reach: float, at: Vector3, shadow: bool, parent: 
 func _rack(x: float, z: float, rot: float, r: RandomNumberGenerator, room: Node3D) -> Node3D:
 	var g := group(x, z, room)
 	g.rotation.y = rot
-	var steel := std(0x6f746c, 0.5)
-	for sx in [-0.62, 0.62]:
-		for sz in [-0.19, 0.19]:
-			box(0.04, 1.8, 0.04, steel, sx, 0.9, sz, g)
+	scan("new/rack_steel", 0, 0, 0, 1.0, g)
 	for i in 4:
 		var y := 0.15 + i * 0.5
-		box(1.28, 0.03, 0.42, steel, 0, y, 0, g).rotation.z = r.randf_range(-0.05, 0.05) if i == 2 else 0.0
 		for k in r.randi_range(1, 4):
 			var what: String = ["food_tin_can", "food_tin_can", "biscuit_packet", "water_bottle_plastic", "rice_bag_small"][r.randi() % 5]
 			var n := scan("new/" + what, -0.5 + k * 0.24 + r.randf() * 0.06, r.randf_range(-0.08, 0.08), r.randf() * TAU, 1.15, g)
@@ -1300,14 +1283,7 @@ func break_spot(s: Dictionary) -> void:
 ## A crowbar standing upright at y 0, hook towards +x.
 func crowbar(parent: Node) -> Node3D:
 	var g := group(0, 0, parent)
-	var paint := std(0x5e2019, 0.7)
-	var steel := std(0x8d9088, 0.35)
-	cyl(0.013, 0.013, 0.56, 8, paint, 0, 0.28, 0, g)
-	box(0.034, 0.1, 0.012, steel, 0, -0.03, 0, g)
-	for i in 5:
-		var a := PI - (i + 0.5) * 0.55
-		cyl(0.013, 0.013, 0.034, 8, paint if i < 3 else steel, 0.05 + cos(a) * 0.05, 0.56 + sin(a) * 0.05, 0, g).rotation.z = a - PI
-	box(0.014, 0.1, 0.034, steel, 0.094, 0.55, 0, g).rotation.z = 0.1
+	scan("new/crowbar", 0.06, 0, 0, 1.0, g).position.y = -0.08   # origin on the shaft, where the hand grips
 	return g
 
 func spots_done(h: Dictionary) -> int:
@@ -1354,8 +1330,7 @@ func _interior(h: Dictionary) -> void:
 	# tube lights: one flickers, one is dead
 	var tube := _glow(Color("d2ffd8"), 5.0)
 	for t in [[-1.3, 0.5, tube], [2.0, -1.2, std(0x50564e, 0.4)]]:
-		box(1.3, 0.05, 0.12, std(0x23271f, 0.6), t[0], 2.86, t[1], room)
-		box(1.2, 0.04, 0.05, t[2], t[0], 2.82, t[1], room)
+		_tube_light(t[0], 2.885, t[1], 0.0, t[2], room)
 	_tubes.append({light = _lamp(Color("c4f5c8"), TUBE, 7.0, Vector3(-1.3, 2.6, 0.5), true, room), mat = tube, seed = r.randi() % 1000, bad = 0.3 if h.damaged else 0.1, e = TUBE})
 
 	var shop: bool = h.name == "roadside shack"
@@ -1369,7 +1344,7 @@ func _interior(h: Dictionary) -> void:
 	if shop:
 		_spot(h, "Shove the shelf aside", "Under the shelf", [_rack(1.3, -0.7, 0, r, room)], Vector2(1.3, -0.7), Vector2(1.3, 0.45), Vector3(0, 0, -0.35), Vector3(0, 0.08, 0), 8, 1.6, eats)
 		_spot(h, "Shove the shelf aside", "Under the shelf", [_rack(1.3, -0.25, PI, r, room)], Vector2(1.3, -0.25), Vector2(1.3, 0.45), Vector3(0, 0, 0.4), Vector3(0, 0.08, 0), 8, 1.6, eats)
-		counter = [box(0.6, 0.95, 2.6, M.wood, -2.3, 0.475, -0.6, room), box(0.72, 0.05, 2.7, std(0x8c8672, 0.5), -2.3, 0.97, -0.6, room)]
+		counter = [scan("new/shop_counter", -2.3, -0.6, PI / 2.0, 1.0, room)]
 		things = [["radio_transistor", -2.3, 1.0, -1.5, 1.4, 0, 0], ["biscuit_packet", -2.25, 1.0, -0.2, 0.5, 0, 0], ["notebook_diary", -2.3, 1.0, 0.2, 1.2, 0, 0],
 			["chair_plastic_white", -3.2, 0, -0.6, 1.5, 0.5, 0.5], ["sack_grain", -3.3, 0, 2.7, 0.4, 0, 0], ["sack_grain", -2.75, 0, 2.85, 1.4, 0, 0],
 			["calendar_wall", -3.73, 1.45, 0.6, PI / 2.0, 0, 0]]
@@ -1392,9 +1367,7 @@ func _interior(h: Dictionary) -> void:
 	if not shop:   # a lantern still burning on the table: warm light against the cold tube
 		var lan := group(-3.3, 1.12, room)
 		lan.position.y = 0.76
-		cyl(0.07, 0.085, 0.06, 10, std(0x2a2622, 0.5), 0, 0.03, 0, lan)
-		cyl(0.05, 0.05, 0.14, 10, _glow(Color("ffa040"), 3.0), 0, 0.13, 0, lan)
-		cyl(0.03, 0.075, 0.06, 10, std(0x2a2622, 0.5), 0, 0.23, 0, lan)
+		scan("new/lantern_old", 0, 0, 0.4, 1.0, lan)
 		_lamp(Color("ff9a40"), 1.5, 4.5, Vector3(0.25, 0.4, 0), false, lan)
 		put.stove_gas_two_burner.append(lan)
 	var tools := ["scrap", "med", "ammo"]
@@ -1413,14 +1386,7 @@ func _interior(h: Dictionary) -> void:
 	_spot(h, "Kick the clothes aside", "Under the clothes", put.clothes_pile, Vector2(0.9, 0.9), Vector2.ZERO, Vector3(0.6, 0, 0.35), Vector3(0, 1.1, 0), 2, 0.7, ["scrap", "med", "ammo"])
 	# the one other thing still running on the battery: a drinks cooler, red and green
 	var fridge := group(0, 0, room)
-	box(0.75, 1.8, 0.8, std(0x8a2a1e, 0.45), 3.35, 0.9, -2.3, fridge)
-	box(0.02, 0.2, 0.7, _glow(Color("e02a14"), 1.3), 2.97, 1.64, -2.3, fridge)
-	box(0.02, 1.0, 0.7, _glow(Color("6e1408"), 0.7), 2.97, 0.98, -2.3, fridge)
-	var can := [_glow(Color("c03018"), 0.5), _glow(Color("2f9a4a"), 0.8), std(0x14100e, 0.5)]
-	for i in 3:
-		box(0.03, 0.025, 0.7, can[2], 2.955, 0.52 + i * 0.32, -2.3, fridge)
-		for k in 6:   # cans behind the glass, some gone
-			if r.randf() < 0.65: cyl(0.04, 0.04, 0.17, 8, can[1 if r.randf() < 0.4 else 0], 2.955, 0.62 + i * 0.32, -2.57 + k * 0.11, fridge)
+	scan("new/drinks_cooler", 3.35, -2.3, -PI / 2.0, 1.0, fridge)
 	_lamp(Color("ff3818"), 0.7, 3.8, Vector3(2.6, 1.1, -2.2), false, fridge)
 	_spot(h, "Pull the cooler out", "Behind the cooler", [fridge], Vector2(3.35, -2.3), Vector2(0.75, 0.8), Vector3(-0.35, 0, 0), Vector3.ZERO, 9, 2.0, eats + ["scrap"])
 	# papers all over the floor
@@ -1452,13 +1418,19 @@ func _papers(n: int, at: Vector3, spread: Vector2, reach: Vector2, r: RandomNumb
 	parent.add_child(papers)
 
 ## Solar street light, half dead: the same sick tube as inside the houses, on an arm 3.4 m up.
+func _tube_light(x: float, y: float, z: float, rot: float, mat: Material, parent: Node) -> void:
+	var n := scan("new/tube_light", x, z, 0, 1.0, parent)
+	n.position.y = y
+	n.rotation = Vector3(PI, rot, 0)   # hangs from the ceiling
+	for mi in meshes_of(n.find_child("tube", true, false)):
+		mi.set_surface_override_material(0, mat)
+
 func _street_tube(x: float, z: float, rot: float, r: RandomNumberGenerator) -> void:
 	var g := group(x, z)
 	g.rotation.y = rot
 	var mat := _glow(Color("d2ffd8"), 5.0)
 	box(0.06, 0.06, 1.3, std(0x3a3f3a, 0.6), 0, 3.5, 0.6, g)
-	box(0.2, 0.06, 0.9, std(0x23271f, 0.6), 0, 3.46, 1.2, g)
-	box(0.08, 0.04, 0.8, mat, 0, 3.41, 1.2, g)
+	_tube_light(0, 3.47, 1.15, PI / 2.0, mat, g)
 	box(0.7, 0.03, 0.5, std(0x10182a, 0.25), 0, 3.75, 0.15, g).rotation.x = 0.4
 	var l := _lamp(Color("c4f5c8"), 6.0, 16, Vector3(0, 3.2, 1.2), false, g)
 	l.distance_fade_begin = 60
@@ -1889,7 +1861,7 @@ func _story_props() -> void:
 	beacon = add_mesh(bm, unlit(hx(0xffd84a), 0.22), 0, 20, 0)
 	beacon.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var flare := group(FLARE.x, FLARE.y)
-	box(0.12, 0.6, 0.12, 0xc0392b, 0, 0.3, 0, flare)
+	scan("new/signal_flare", 0, 0, 0, 1.0, flare)
 	flare_light = OmniLight3D.new()
 	flare_light.light_color = hx(0xff3020)
 	flare_light.omni_range = 40
@@ -1898,18 +1870,7 @@ func _story_props() -> void:
 	flare.add_child(flare_light)
 	heli = group(0, 0)
 	heli.visible = false
-	var hg := std(0x4a5a3a, 0.6)
-	box(2.6, 2, 5.5, hg, 0, 1.6, 0, heli)
-	box(2.2, 1.2, 1.4, M.glass, 0, 1.9, 2.6, heli)
-	box(0.5, 0.5, 5, hg, 0, 2, -5, heli)
-	box(0.1, 1.4, 0.8, hg, 0, 2.6, -7.3, heli)
-	for s in [-1, 1]:
-		box(0.12, 0.12, 5, M.dark, s * 1.2, 0.1, 0, heli)
-	rotor = Node3D.new()
-	rotor.position.y = 2.9
-	heli.add_child(rotor)
-	box(11, 0.06, 0.35, M.dark, 0, 0, 0, rotor)
-	box(0.35, 0.06, 11, M.dark, 0, 0, 0, rotor)
+	rotor = scan("new/helicopter_rescue", 0, 0, 0, 1.0, heli).find_child("rotor", true, false)
 	pickups = [{type = "med", x = -20, z = -19.5}, {type = "med", x = -108, z = 7.5}, {type = "ammo", x = -124, z = 19}, {type = "med", x = 21, z = 13.5},
 		{type = "bar", x = 65.3, z = -12.25}]   # by the Sharmas' door. New ones go at the end: saves store the numbers
 	for pk in pickups:

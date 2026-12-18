@@ -312,6 +312,10 @@ func _shot(path: String, args: PackedStringArray) -> void:
 		p.wood = 12; p.scrap = 6; p.cloth = 3; p.water = 2; p.food = 1
 		chest = {wood = 20, scrap = 5, food = 4}
 		open_panel({kind = "chest", x = p.x, z = p.z, r = 2.0} if "chest" in args else {kind = "loot", x = p.x, z = p.z, r = 2.0, ref = {name = "backpack", done = true, loot = {water = 2, food = 1, med = 1, scrap = 2, cloth = 2}}})
+	if "heli" in args:   # the ending helicopter standing in its place
+		W.heli.visible = true
+		W.heli.position = Vector3(FLARE.x + 9, 0, FLARE.y)
+		siren.visible = true
 	if "forced" in args:   # almirahs dragged out and pried open
 		for s in W.stash.filter(func(q): return q.has("lock")):
 			W.move_spot(s, 1.0)
@@ -379,14 +383,7 @@ func _make_visuals() -> void:
 	W.scan("new/notebook_diary", 0, 0, 0.5, 1.4, note)
 	note_lamp = W._lamp(Color("ffd9a0"), 1.2, 3.0, Vector3(0, 0.7, 0), false, note)
 	siren = W.group(SIREN.x, SIREN.y)
-	W.box(0.12, 2.4, 0.12, W.std(0x5a5c58), 0, 1.2, 0, siren)
-	W.box(0.5, 0.35, 0.35, W.std(0x8a2a22), 0, 0.5, 0, siren)
-	for s in [-1, 1]:   # two horns
-		var horn := CylinderMesh.new()
-		horn.top_radius = 0.26
-		horn.bottom_radius = 0.07
-		horn.height = 0.5
-		W.add_mesh(horn, W.std(0x8d9088), s * 0.3, 2.3, 0, siren).rotation.z = -s * PI / 2.0
+	W.scan("new/siren_pole", 0, 0, 0, 1.0, siren)
 	vm = Node3D.new()
 	vm.position = Vector3(0.28, -0.26, -0.55)
 	cam.add_child(vm)

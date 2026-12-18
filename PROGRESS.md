@@ -196,6 +196,7 @@ Then, also by A, after A1-A4:
 - [ ] A7. Two new tools made at the workbench, each with a real use (hacksaw, bigger bag)
   - bigger bag done: craft item 9 at the workbench (6 cloth + 2 scrap), once; bag_kg 20 -> 30. Hacksaw still to do
 - [ ] A8. More weapons (there are three now: axe, rifle, crowbar); the user picks which
+- [x] A9. Real models instead of shapes built in code: crowbar, helicopter, silo, coop, well, cooler, lantern, siren, shop counter, racks, tube lights, flare, washing line (Rohan's house stays built in code: `rohan_house.glb` was plainer)
 
 Part B (one small job, that account has little usage left):
 - [x] B1. Workbench: a build piece. Sharp axe and silencer are made only beside it, everything else anywhere
