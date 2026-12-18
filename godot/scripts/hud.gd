@@ -7,7 +7,7 @@ const DIRS := ["N", "NE", "E", "SE", "S", "SW", "W", "NW"]
 
 var root: Control
 var hud: Control
-var draw: Control           # compass, crosshair, off-screen arrow
+var draw: Control           # round compass, crosshair, off-screen arrow
 var clock: Label
 var bars := {}
 var inv: RichTextLabel
@@ -36,6 +36,7 @@ var caption: Label
 signal skip_pressed
 
 var bearing := 0.0
+var goal := -1.0   # bearing of the objective in degrees, -1 = none
 var arrow_on := false
 var arrow_pos := Vector2.ZERO
 var arrow_ang := 0.0
@@ -137,20 +138,29 @@ void fragment(){ float d = distance(UV, vec2(0.5)); COLOR = vec4(0.8, 0.0, 0.0, 
 	draw.draw.connect(_on_draw)
 	hud.add_child(draw)
 
-	# stats, top-left
+	# needs, bottom-left: an icon and a thin bar each
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 8)
+	grid.add_theme_constant_override("v_separation", 5)
+	pin(grid, 0, 1, 18, -118)
+	hud.add_child(grid)
+	for k in [["STAMINA", Color("e8e4cc")], ["HEALTH", Color("c9453f")], ["THIRST", Color("4a9fe0")], ["HUNGER", Color("e0a030")]]:
+		var ic := Control.new()
+		ic.custom_minimum_size = Vector2(16, 16)
+		ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		ic.draw.connect(_icon.bind(ic, k[0]))
+		grid.add_child(ic)
+		bars[k[0]] = _bar(grid, k[1])
+	bars.STAMINA.modulate.a = 0.0
+
+	# clock and what you carry, under the compass
 	var sp := _panel(hud, 0.0)
-	pin(sp, 0, 0, 16, 16)
+	pin(sp, 0, 0, 8, 128)
 	var sv := VBoxContainer.new()
 	sv.add_theme_constant_override("separation", 2)
 	sp.add_child(sv)
 	clock = _label(sv, 14, Color("fff3c4"))
-	var grid := GridContainer.new()
-	grid.columns = 2
-	grid.add_theme_constant_override("h_separation", 8)
-	sv.add_child(grid)
-	for k in [["HEALTH", Color("e74c3c")], ["HUNGER", Color("e0a040")], ["THIRST", Color("4ab0e8")], ["STAMINA", Color("d8d8c0")]]:
-		_label(grid, 11).text = k[0]
-		bars[k[0]] = _bar(grid, k[1])
 	inv = _rich(sv, 13)
 	inv.custom_minimum_size = Vector2(300, 0)
 	stance = _label(sv, 13)
@@ -164,15 +174,23 @@ void fragment(){ float d = distance(UV, vec2(0.5)); COLOR = vec4(0.8, 0.0, 0.0, 
 	hud.add_child(ob)
 	chap = _label(ob, 11, Color(1, 1, 1, 0.6))
 	chap.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	var op := _panel(ob, 0.0)
-	obj = _label(op, 17, Color("f2e3bd"))
-	obj.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	obj.custom_minimum_size = Vector2(336, 0)
-	obj.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	var op := _panel(ob, 0.6)
+	op.size_flags_horizontal = Control.SIZE_SHRINK_END
+	op.get_theme_stylebox("panel").set_content_margin_all(5)
+	var oh := HBoxContainer.new()
+	op.add_child(oh)
+	var dia := Control.new()
+	dia.custom_minimum_size = Vector2(20, 20)
+	dia.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	dia.draw.connect(func(): _diamond(dia, dia.size / 2.0, 7.0))
+	oh.add_child(dia)
+	obj = _label(oh, 16, Color("f6efdc"))
+	obj.add_theme_constant_override("outline_size", 3)
 	var tp := _panel(ob, 0.0)
 	tip = _label(tp, 13, Color("e8ecdc"))
 	tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	tip.custom_minimum_size = Vector2(336, 0)
+	tip.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 
 	heard = _label(hud, 16, Color("ff5b4a"))
 	pin(heard, 0.5, 0, -300, 110, 600)
@@ -198,7 +216,7 @@ void fragment(){ float d = distance(UV, vec2(0.5)); COLOR = vec4(0.8, 0.0, 0.0, 
 	help.text = "Tab craft · T throw lure · K save · WASD move · Mouse look · Click swing/shoot · Shift sprint (loud) · C crouch · V drone · 1 axe · 2 rifle (LOUD) · B build · R/wheel change piece · E interact/search · F drink · G eat · Q medkit · Esc free mouse"
 
 	craft_panel = _panel(hud, 0.7)
-	pin(craft_panel, 0, 0.5, 16, -140)
+	pin(craft_panel, 0, 0.5, 330, -260)   # beside the inventory, clear of the bars
 	craft = _rich(craft_panel, 14)
 	craft.custom_minimum_size = Vector2(380, 0)
 	craft_panel.visible = false
@@ -282,15 +300,16 @@ func _quiet(dt: float) -> void:
 	var all := craft_panel.visible
 	for k in bars:
 		var b: ProgressBar = bars[k]
-		_fade(b, all or b.value < (98.0 if k == "STAMINA" else 40.0), dt)
+		if k == "STAMINA": _fade(b, all or b.value < 98.0, dt)
+		else: b.modulate.a = 1.0 if b.value > 25.0 else 0.65 + 0.35 * sin(Time.get_ticks_msec() * 0.006)   # nearly empty: pulses
 		b.get_parent().get_child(b.get_index() - 1).modulate.a = b.modulate.a
-	for l in [inv, stance, hunt, tip, clock, obj]:
+	for l in [inv, stance, hunt, tip, clock]:
 		var s: Array = _seen.get_or_add(l, ["", 0.0])
 		var txt: String = l.text.left(5) if l == clock else l.text
 		if s[0] != txt:
 			var first: bool = s[0] == "" and l in [inv, stance, hunt]   # nothing changed yet: stay out of the way
 			s[0] = txt
-			s[1] = 0.0 if first else {tip: 30.0, obj: 30.0}.get(l, 5.0)
+			s[1] = 0.0 if first else 30.0 if l == tip else 5.0
 		s[1] -= dt
 		_fade(l, all or s[1] > 0.0, dt)
 	_fade(help, all or hint_t > 0.0, dt)
@@ -355,16 +374,20 @@ func _process(dt: float) -> void:
 func _on_draw() -> void:
 	var font := root.theme.default_font
 	var w := draw.size.x
-	# compass
-	var c := Vector2(w / 2.0, 10)
-	draw.draw_rect(Rect2(c.x - 1, c.y, 2, 7), Color.WHITE)
+	# compass: the dial turns, you always face up, the diamond on the rim is the objective
+	var c := Vector2(70, 70)
+	draw.draw_circle(c, 52.0, Color(0.05, 0.08, 0.1, 0.5), true, -1.0, true)
+	draw.draw_arc(c, 52.0, 0, TAU, 64, Color(0.93, 0.9, 0.82, 0.7), 1.5, true)
+	for i in 24:
+		var d := _dial(i * 15.0)
+		draw.draw_line(c + d * (46.0 if i % 6 else 43.0), c + d * 50.0, Color(0.93, 0.9, 0.82, 0.35 if i % 6 else 0.8), 1.0, true)
 	for i in DIRS.size():
-		var diff := fposmod(i * 45.0 - bearing + 540.0, 360.0) - 180.0
-		if absf(diff) < 70.0:
-			var s: String = DIRS[i]
-			var tw := font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
-			draw.draw_string_outline(font, Vector2(c.x + diff * 1.6 - tw / 2.0, c.y + 22), s, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, 7, Color(0.07, 0.07, 0.06, 0.9))
-			draw.draw_string(font, Vector2(c.x + diff * 1.6 - tw / 2.0, c.y + 22), s, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1, 1, 1, 0.75))
+		var sz := 12 if DIRS[i].length() > 1 else 16
+		var at := c + _dial(i * 45.0) * 33.0 + Vector2(-font.get_string_size(DIRS[i], HORIZONTAL_ALIGNMENT_LEFT, -1, sz).x / 2.0, sz * 0.35)
+		draw.draw_string(font, at, DIRS[i], HORIZONTAL_ALIGNMENT_LEFT, -1, sz, Color("ff8a6a") if i == 0 else Color(0.96, 0.94, 0.88, 0.9 if sz == 16 else 0.5))
+	draw.draw_colored_polygon(PackedVector2Array([c + Vector2(0, -9), c + Vector2(6, 7), c + Vector2(0, 3), c + Vector2(-6, 7)]), Color.WHITE)
+	if goal >= 0.0:
+		_diamond(draw, c + _dial(goal) * 52.0, 7.0)
 	# crosshair
 	if cross_on:
 		var m := draw.size / 2.0
@@ -376,3 +399,32 @@ func _on_draw() -> void:
 		var side := Vector2(-fwd.y, fwd.x)
 		var pts := PackedVector2Array([arrow_pos + fwd * 14, arrow_pos - fwd * 8 + side * 12, arrow_pos - fwd * 8 - side * 12])
 		draw.draw_colored_polygon(pts, YELLOW)
+
+## Where a bearing sits on the dial: straight ahead is up.
+func _dial(deg: float) -> Vector2:
+	return Vector2.UP.rotated(deg_to_rad(deg - bearing))
+
+func _diamond(on: Control, at: Vector2, r: float) -> void:
+	for s in [[r + 2.0, Color(0.07, 0.07, 0.06, 0.9)], [r, YELLOW]]:
+		on.draw_colored_polygon(PackedVector2Array([at + Vector2(0, -s[0]), at + Vector2(s[0], 0), at + Vector2(0, s[0]), at + Vector2(-s[0], 0)]), s[1])
+
+## Heart, drop, drumstick and bolt, 16x16: first a dark edge, then the shape.
+func _icon(ic: Control, k: String) -> void:
+	for s in [[1.5, Color(0.07, 0.07, 0.06, 0.9)], [0.0, Color("f6f2e6")]]:
+		var g: float = s[0]
+		var col: Color = s[1]
+		match k:
+			"HEALTH":
+				ic.draw_circle(Vector2(4.8, 5.5), 3.6 + g, col, true, -1.0, true)
+				ic.draw_circle(Vector2(11.2, 5.5), 3.6 + g, col, true, -1.0, true)
+				ic.draw_colored_polygon(PackedVector2Array([Vector2(1.6 - g, 7), Vector2(8, 5), Vector2(14.4 + g, 7), Vector2(8, 14.5 + g)]), col)
+			"THIRST":
+				ic.draw_circle(Vector2(8, 10), 4.6 + g, col, true, -1.0, true)
+				ic.draw_colored_polygon(PackedVector2Array([Vector2(8, 1 - g), Vector2(12.2 + g, 8.4), Vector2(3.8 - g, 8.4)]), col)
+			"HUNGER":
+				ic.draw_line(Vector2(8, 8), Vector2(2.6, 13.4), col, 2.4 + g * 2.0, true)
+				ic.draw_circle(Vector2(2, 12.4), 1.6 + g, col, true, -1.0, true)
+				ic.draw_circle(Vector2(3.6, 14), 1.6 + g, col, true, -1.0, true)
+				ic.draw_circle(Vector2(10, 6), 4.8 + g, col, true, -1.0, true)
+			"STAMINA":
+				ic.draw_colored_polygon(PackedVector2Array([Vector2(10 + g, 1 - g), Vector2(3 - g, 9 + g), Vector2(7, 9 + g), Vector2(6 - g, 15 + g), Vector2(13 + g, 7 - g), Vector2(9, 7 - g)]), col)

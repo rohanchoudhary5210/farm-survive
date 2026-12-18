@@ -283,6 +283,10 @@ func _shot(path: String, args: PackedStringArray) -> void:
 			if v.size() > 3: p.pitch = v[3]
 	if "drone" in args:
 		set_drone(true)
+	if "craft" in args:   # everything on the HUD at once, and two needs running out
+		craft_open = true
+		hud.craft_panel.visible = true
+		p.stam = 60; p.thirst = 20; p.hp = 55; p.cloth = 2; p.lures = 1; p.sharp = true; p.silencer = true
 	if "ending" in args:
 		ending(true)
 	if "corpse" in args:   # a zombie walks up and drops dead in front of you
@@ -638,33 +642,34 @@ func place_story(n: int) -> void:
 		note.position = Vector3(s.x, 0.18, s.y)
 	siren.visible = n in [12, 13, 14, 21, 22]
 
+## "Short objective|detail": the detail joins the tip and fades with it.
 func step_obj(n: int) -> String:
 	match n:
-		0: return "Fly your drone: press V. Look around, then press V again to come back."
-		1: return "Something is banging inside the barn. Check it (E at the door)."
-		2: return "Put Baldev down with your axe (1, then click). A gunshot carries for miles."
-		3: return "The fence has gaps. Go outside and chop trees for wood: %d/8" % mini(p.wood, 8)
-		4: return "Close the gaps in the farm fence (B to build): %d/12" % W.gaps_closed()
+		0: return "Fly your drone (V)|Look around, then press V again to come back."
+		1: return "Check the barn|Something is banging inside. E at the door."
+		2: return "Put Baldev down|Axe: 1, then click. A gunshot carries for miles."
+		3: return "Chop trees for wood  %d / 8|The fence has gaps. Go outside and find trees." % mini(p.wood, 8)
+		4: return "Close the fence gaps (B)  %d / 12" % W.gaps_closed()
 		5:
-			if W.house_at(p.x, p.z) == W.houses[0]: return "Move things and look behind them (hold E): %d/%d. Heavy things are heard outside." % [W.spots_done(W.houses[0]), W.houses[0].spots.size()]
-			return "Thirst is getting bad. Search the %s down the east road." % W.houses[0].name
-		6: return "It's dark. Get inside the fence and sleep (E at your house door)." if can_sleep() else "Free time until evening: scavenge houses, chop wood, harvest crops. Sleep after 6 PM."
-		7: return "The radio battery is dying. Go to the Patel farm, far west down the road."
-		8: return "Take the battery from the Patels' pickup (hold E). Stay crouched (C)."
-		9: return "RUN! Get back inside your farm fence."
-		10: return "Fix the radio inside the house (E at the door)."
-		11: return "Get some sleep (E at your house door)." if can_sleep() else "The helicopter waits for better weather. Free time until evening: sleep after 6 PM."
-		12: return "Go to the north meadow and light the signal flare (E)."
-		13: return "Hold the meadow until the helicopter lands — %ds" % ceili(heli_t)
-		14: return "Get on the helicopter (E) and leave Zoya behind... or run to the yard and switch on the siren (E) so she can make it."
-		15: return "Find the page the voice left in the roadside shack, down the south road."
-		16: return "Find the next page in the Gill house, far to the south-west."
-		17: return "Find the last page in the lake house, across the south road."
-		18: return "Clear the crowd around the army checkpoint: %d left" % horde_left()
+			if W.house_at(p.x, p.z) == W.houses[0]: return "Search the house (hold E)  %d / %d|Move things and look behind them. Heavy things are heard outside." % [W.spots_done(W.houses[0]), W.houses[0].spots.size()]
+			return "Search the %s|Thirst is getting bad. It is down the east road." % W.houses[0].name
+		6: return "Sleep at home|It's dark. Get inside the fence, then E at your house door." if can_sleep() else "Get ready for the night|Free time: scavenge houses, chop wood, harvest crops. Sleep after 6 PM."
+		7: return "Go to the Patel farm|The radio battery is dying. The farm is far west down the road."
+		8: return "Take the pickup's battery (hold E)|Stay crouched (C)."
+		9: return "RUN! Back inside your fence"
+		10: return "Fix the radio|It is inside your house. E at the door."
+		11: return "Sleep at home|E at your house door." if can_sleep() else "Wait for better weather|The helicopter can't fly yet. Free time: sleep after 6 PM."
+		12: return "Light the signal flare (E)|It is in the north meadow."
+		13: return "Hold the meadow  %ds|Until the helicopter lands." % ceili(heli_t)
+		14: return "Leave, or sound the siren|Get on the helicopter (E) and leave Zoya behind... or run to the yard and switch on the siren (E) so she can make it."
+		15: return "Find the page in the shack|The voice left it there. The shack is down the south road."
+		16: return "Find the page in the Gill house|It is far to the south-west."
+		17: return "Find the page in the lake house|The last one. Across the south road."
+		18: return "Clear the checkpoint  %d left" % horde_left()
 		19: return "Talk to the woman at the checkpoint (E)."
-		20: return "Get back inside your farm fence. Zoya takes the field path."
-		21: return "Sleep until dawn (E at your house door)." if can_sleep() else "Prepare for dawn: fence the north meadow, stock up. Sleep after 6 PM."
-		22: return "Keep them here until Zoya is on board — %ds" % ceili(heli_t)
+		20: return "Back inside your fence|Zoya takes the field path."
+		21: return "Sleep until dawn|E at your house door." if can_sleep() else "Prepare for dawn|Fence the north meadow, stock up. Sleep after 6 PM."
+		22: return "Keep them here  %ds|Until Zoya is on board." % ceili(heli_t)
 	return ""
 
 func step_target(n: int):
@@ -853,8 +858,6 @@ func go(n: int) -> void:
 		show_card("%s — %s" % [s.chap, s.title], s.sub)
 		hud.chap.text = "%s · %s" % [s.chap, s.title]
 		cp_save = {hour = hour, ammo = p.ammo, med = p.med, wood = p.wood, scrap = p.scrap, water = p.water, food = p.food, hunger = p.hunger, thirst = p.thirst}
-	hud.tip.text = s.tip
-	hud.tip.get_parent().visible = s.tip != ""
 	hud.pulse_obj()
 	place_story(n)
 	step_enter(n)
@@ -2120,9 +2123,11 @@ func hud_update() -> void:
 	for z in zs:
 		if z.state == "investigate": coming += 1
 	hud.hunt.text = "Drone %d%%" % roundi(drone_bat / 40 * 100) + (" · [color=#ffb35a]%d following a sound[/color]" % coming if coming else "")
-	hud.obj.text = step_obj(step)
+	var o := step_obj(step).split("|")
+	hud.obj.text = o[0]
+	hud.tip.text = ((o[1] + "\n" if o.size() > 1 else "") + STEPS[step].tip).strip_edges()
 	hud.drone_txt.text = "● DRONE FEED — WASD fly · %s · T drop lure (%d) · V back to Rohan" % ["CLICK DROP BOMB" if drone_armed else "no bomb loaded", p.lures]
-	hud.bearing = fposmod(180 - p.a * 180 / PI + 720, 360)
+	hud.bearing = 0.0 if drone_on else fposmod(180 - p.a * 180 / PI + 720, 360)   # the drone feed has north up
 	var it = near_inter()
 	hud.prompt.text = inter_label(it) if it else ("" if locked() or drone_on or shooting else "Click to look around")
 	hud.pbar.visible = it != null and it.has("hold")
@@ -2134,7 +2139,10 @@ func hud_update() -> void:
 	var tg = step_target(step)
 	W.beacon.visible = tg != null and dist_to(tg.x, tg.y) > 6   # up close it would hide what you came for
 	hud.arrow_on = false
+	hud.goal = -1.0
 	if tg != null:
+		var from := Vector2(drone_x, drone_z) if drone_on else Vector2(p.x, p.z)
+		hud.goal = fposmod(rad_to_deg(atan2(tg.x - from.x, from.y - tg.y)), 360)
 		W.beacon.position = Vector3(tg.x, 20, tg.y)
 		var local := cam.global_transform.affine_inverse() * Vector3(tg.x, 1, tg.y)
 		var vp := get_viewport().get_visible_rect().size
@@ -2309,6 +2317,9 @@ func autotest() -> void:
 	key(KEY_V)
 	run(30)
 	check(step == 1, "step 1 after drone flight (step %d)" % step)
+	p.x = 0; p.z = -15.5; p.a = PI / 2.0   # the barn is straight ahead, to the east
+	hud_update()
+	check(absf(hud.goal - 90) < 1 and absf(hud.bearing - 90) < 1 and hud.obj.text == "Check the barn" and hud.tip.text.begins_with("Something is banging"), "compass points at the objective, short objective on top (goal %.0f, facing %.0f)" % [hud.goal, hud.bearing])
 	p.x = 18; p.z = -14.5
 	var it = near_inter()
 	check(it != null and it.kind == "barn", "barn door prompt")

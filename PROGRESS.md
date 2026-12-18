@@ -160,8 +160,8 @@ In another Claude session:
 - [ ] 3. Hand: fingers, nails, sleeve
 - [ ] 4. Zombies: dirty, bloody clothes and right skin colour (too white in the sun)
 
-In progress on branch `hud`:
-- [ ] 12. HUD: round compass, short objective, health / water / food bars
+Done on branch `hud`:
+- [x] 12. HUD: round compass with the objective marked on its rim (north up in the drone view), short objective that stays on screen (details and tip below it fade after 30 s), health / water / food bars with icons (stamina only while it is used), craft menu clear of the other text. Picture of everything at once: `shot=... craft`
 
 Not started:
 - [ ] 5. Ground: grass, stones, dry leaves, tyre marks along the paths
