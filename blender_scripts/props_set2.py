@@ -157,9 +157,70 @@ def build_silo_metal():
     ak.export_and_qa([obj], "silo_metal.glb", budget_tris=4000, qa_views=True)
 
 
+# ==============================================================================
+# 4. chicken_coop.glb: 5 x 4 m, walls 2.2, mono-pitch roof up to 3.6 at the back
+# ==============================================================================
+def build_chicken_coop():
+    ak.reset_scene()
+    wood = ak.mat_wood("MAT_Coop_Wood", (0.22, 0.16, 0.10), (0.11, 0.08, 0.055), grain_axis="Z", dirt=0.45)
+    tin = ak.mat_rusted_metal("MAT_Coop_Tin", (0.38, 0.39, 0.38), rust_amt=0.5, scale=2.5)
+    dark = ak.mat_burnt("MAT_Coop_Dark")
+    wire = ak.mat_bare_metal("MAT_Coop_Wire", (0.35, 0.36, 0.37), roughness=0.5)
+    WD, TN, DK, WR = 0, 1, 2, 3
+    bm = bmesh.new()
+    X, Y, t = 2.5, 2.0, 0.08
+    zf, zb = 2.2, 3.39
+    ak.bmesh_box(bm, 2 * X, t, zf, center=(0, -Y, zf / 2), mat_idx=WD)
+    ak.bmesh_box(bm, 2 * X, t, zb, center=(0, Y, zb / 2), mat_idx=WD)
+    for sx in (-1, 1):
+        x0 = sx * X
+        ak.bmesh_extrude_profile_x(bm, [(-Y, 0), (Y, 0), (Y, zb), (-Y, zf)], min(x0, x0 - sx * t), max(x0, x0 - sx * t), mat_idx=WD)
+    # corner posts and plank battens
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            h = zf if sy < 0 else zb
+            ak.bmesh_box(bm, 0.12, 0.12, h, center=(sx * (X - 0.02), sy * (Y - 0.02), h / 2), mat_idx=WD)
+    for i in range(10):
+        x = -X + 0.25 + i * 0.5
+        ak.bmesh_box(bm, 0.05, 0.025, zf - 0.1, center=(x, -Y - 0.05, (zf - 0.1) / 2), mat_idx=WD)
+        ak.bmesh_box(bm, 0.05, 0.025, zb - 0.1, center=(x, Y + 0.05, (zb - 0.1) / 2), mat_idx=WD)
+    for sy in (-1, 1):   # sill beams
+        ak.bmesh_box(bm, 2 * X + 0.1, 0.1, 0.12, center=(0, sy * (Y + 0.03), 0.06), mat_idx=WD)
+    # small door (front, left) with frame and hinges
+    ak.bmesh_box(bm, 0.75, 0.05, 1.3, center=(-1.4, -Y - 0.07, 0.75), mat_idx=WD)
+    ak.bmesh_box(bm, 0.85, 0.04, 0.08, center=(-1.4, -Y - 0.07, 1.42), mat_idx=WD)
+    beam(bm, (-1.72, -Y - 0.1, 0.2), (-1.08, -Y - 0.1, 1.3), 0.08, 0.03, mat_idx=WD)
+    for z in (0.35, 1.15):
+        ak.bmesh_box(bm, 0.22, 0.02, 0.05, center=(-1.68, -Y - 0.1, z), mat_idx=WR)
+    # wire-mesh window (front, right): dark opening behind a frame and a wire grid
+    wx, wz, ww, wh = 1.0, 1.4, 1.5, 0.7
+    ak.bmesh_box(bm, ww, 0.02, wh, center=(wx, -Y - 0.045, wz), mat_idx=DK)
+    for sz in (-1, 1):
+        ak.bmesh_box(bm, ww + 0.12, 0.06, 0.07, center=(wx, -Y - 0.07, wz + sz * (wh / 2 + 0.03)), mat_idx=WD)
+    for sx in (-1, 1):
+        ak.bmesh_box(bm, 0.07, 0.06, wh + 0.12, center=(wx + sx * (ww / 2 + 0.03), -Y - 0.07, wz), mat_idx=WD)
+    for i in range(1, 10):
+        ak.bmesh_box(bm, 0.012, 0.012, wh, center=(wx - ww / 2 + i * ww / 10, -Y - 0.065, wz), mat_idx=WR)
+    for i in range(1, 5):
+        ak.bmesh_box(bm, ww, 0.012, 0.012, center=(wx, -Y - 0.065, wz - wh / 2 + i * wh / 5), mat_idx=WR)
+    # hen hatch on the +X side with a small landing board (no ramp: keeps the 5 m footprint)
+    ak.bmesh_box(bm, 0.04, 0.4, 0.45, center=(X + 0.03, 0.6, 0.55), mat_idx=DK)
+    ak.bmesh_box(bm, 0.1, 0.5, 0.03, center=(X + 0.06, 0.6, 0.31), mat_idx=WD)
+    # mono-pitch tin roof with overhang, top edge reaches 3.6
+    beam(bm, (0, -Y - 0.3, zf + 0.06), (0, Y + 0.3, zb + 0.16), 2 * X + 0.2, 0.05, mat_idx=TN)
+    for i in range(14):   # corrugation ribs
+        x = -X - 0.07 + i * (2 * X + 0.14) / 13
+        beam(bm, (x, -Y - 0.3, zf + 0.095), (x, Y + 0.3, zb + 0.195), 0.05, 0.03, mat_idx=TN)
+    obj = ak.create_obj("chicken_coop", bm, mats=[wood, tin, dark, wire], sharp_deg=40.0)
+    ak.finalize_and_place(obj)
+    ak.unwrap_and_bake([obj], "chicken_coop", tex_size=1024)
+    ak.export_and_qa([obj], "chicken_coop.glb", budget_tris=4000, qa_views=True)
+
+
 BUILDERS = {
     "crowbar": build_crowbar,
     "silo_metal": build_silo_metal,
+    "chicken_coop": build_chicken_coop,
     "helicopter_rescue": build_helicopter_rescue,
 }
 
