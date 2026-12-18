@@ -217,10 +217,69 @@ def build_chicken_coop():
     ak.export_and_qa([obj], "chicken_coop.glb", budget_tris=4000, qa_views=True)
 
 
+# ==============================================================================
+# 5. drinks_cooler.glb: 0.8 x 0.75 x 1.8, red, glass door, cans on 3 shelves, child "glow"
+# ==============================================================================
+def build_drinks_cooler():
+    ak.reset_scene()
+    red = ak.mat_weathered_paint("MAT_Cooler_Red", (0.28, 0.025, 0.02), (0.20, 0.045, 0.035), rust_amt=0.3, mud_amt=0.15)
+    inner = ak.mat_plastic("MAT_Cooler_Inner", (0.62, 0.62, 0.58), dirt_amt=0.5)
+    metal = ak.mat_rusted_metal("MAT_Cooler_Metal", (0.30, 0.31, 0.32), rust_amt=0.4, scale=6.0)
+    glass = ak.mat_glass("MAT_Cooler_Glass", (0.08, 0.10, 0.10), alpha=0.35)
+    can_r = ak.mat_weathered_paint("MAT_Cooler_CanRed", (0.55, 0.05, 0.04), rust_amt=0.05, mud_amt=0.05)
+    can_g = ak.mat_weathered_paint("MAT_Cooler_CanGreen", (0.07, 0.35, 0.10), rust_amt=0.05, mud_amt=0.05)
+    RD, IN, MT, GL, CR, CG = range(6)
+    bm = bmesh.new()
+    W, D, H, t = 0.8, 0.672, 1.8, 0.05  # + door/handle depth = 0.75
+    y0 = -D / 2
+    ak.bmesh_box(bm, W, t, H - 0.08, center=(0, D / 2 - t / 2, 0.04 + (H - 0.08) / 2), mat_idx=RD)   # back
+    for sx in (-1, 1):
+        ak.bmesh_box(bm, t, D, H - 0.08, center=(sx * (W - t) / 2, 0, 0.04 + (H - 0.08) / 2), mat_idx=RD)
+    ak.bmesh_box(bm, W, D, 0.22, center=(0, 0, H - 0.11), mat_idx=RD, bevel=0.01)              # header
+    ak.bmesh_box(bm, W, D, 0.2, center=(0, 0, 0.14), mat_idx=RD)                                 # base
+    ak.bmesh_box(bm, W - 2 * t, 0.02, H - 0.46, center=(0, D / 2 - t - 0.01, 0.24 + (H - 0.46) / 2), mat_idx=IN)
+    for i in range(6):   # compressor grille slats
+        ak.bmesh_box(bm, W - 0.14, 0.02, 0.012, center=(0, y0 - 0.005, 0.08 + i * 0.022), mat_idx=MT)
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            ak.bmesh_cyl(bm, 0.025, 0.025, 0.04, segs=8, center=(sx * 0.33, sy * 0.3, 0.02), mat_idx=MT)
+    # door: red frame round a glass pane, handle on the right
+    dz0, dz1 = 0.25, H - 0.23
+    for sx in (-1, 1):
+        ak.bmesh_box(bm, 0.06, 0.04, dz1 - dz0, center=(sx * (W / 2 - 0.03), y0 - 0.02, (dz0 + dz1) / 2), mat_idx=RD)
+    for z in (dz0 + 0.03, dz1 - 0.03):
+        ak.bmesh_box(bm, W, 0.04, 0.06, center=(0, y0 - 0.02, z), mat_idx=RD)
+    ak.bmesh_box(bm, W - 0.12, 0.01, dz1 - dz0 - 0.12, center=(0, y0 - 0.015, (dz0 + dz1) / 2), mat_idx=GL)
+    ak.bmesh_box(bm, 0.025, 0.035, 0.45, center=(W / 2 - 0.04, y0 - 0.06, 1.0), mat_idx=MT)
+    # 3 wire shelves with red/green cans
+    rnd = random.Random(5)
+    for z in (0.55, 0.95, 1.35):
+        ak.bmesh_box(bm, W - 2 * t, D - 0.16, 0.015, center=(0, 0.02, z), mat_idx=MT)
+        for col in range(7):
+            for row in range(2):
+                if rnd.random() < 0.18:
+                    continue   # gaps where cans were taken
+                x = -0.3 + col * 0.1 + rnd.uniform(-0.008, 0.008)
+                ak.bmesh_cyl(bm, 0.033, 0.033, 0.12, segs=8, center=(x, -0.12 + row * 0.12, z + 0.0675),
+                             mat_idx=CR if rnd.random() < 0.55 else CG)
+    obj = ak.create_obj("drinks_cooler", bm, mats=[red, inner, metal, glass, can_r, can_g], sharp_deg=40.0)
+
+    # glow: the light strip under the header, behind the glass
+    bm_g = bmesh.new()
+    ak.bmesh_box(bm_g, W - 0.16, 0.03, 0.03, center=(0, 0, 0), mat_idx=0)
+    glow = ak.create_obj("glow", bm_g, mats=[mat_glow("MAT_Cooler_Glow", (0.85, 0.95, 1.0), 3.0)], parent=obj,
+                         location=(0, y0 + 0.06, dz1 - 0.1))
+    ak.finalize_and_place(obj, children=[glow])
+    objs = [obj, glow]
+    ak.unwrap_and_bake(objs, "drinks_cooler", tex_size=1024)
+    ak.export_and_qa(objs, "drinks_cooler.glb", budget_tris=2500, qa_views=True)
+
+
 BUILDERS = {
     "crowbar": build_crowbar,
     "silo_metal": build_silo_metal,
     "chicken_coop": build_chicken_coop,
+    "drinks_cooler": build_drinks_cooler,
     "helicopter_rescue": build_helicopter_rescue,
 }
 
