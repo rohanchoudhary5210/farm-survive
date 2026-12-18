@@ -803,15 +803,18 @@ func step_enter(n: int) -> void:
 			say("ROHAN", "I'm sorry, old friend.")
 			say("ROHAN", "The gates are wide open and the fence is broken in places. Anything that hears me in here walks right in.")
 			say("ROHAN", "I need wood. The trees just past the fence will do.")
-		4: say("ROHAN", "Enough for a start. Now close every gap — the yellow marks.")
+		4:
+			say("ROHAN", "Enough for a start. Now close every gap — the yellow marks.")
+			say("ROHAN", "Baldev's workbench by the barn door is broken too. 4 wood and 2 scrap would fix it.")
 		5:
 			say("ROHAN", "Fence is shut. First time I can breathe in three days.")
 			say("ROHAN", "But the water tank is dry. The Sharmas kept bottled water. Their house is east, along the road.")
+			if not p.crowbar: say("ROHAN", "They kept a crowbar by the front door. That would open a lot.")
 		6:
 			if hour < 14: hour = 14
 			say("ROHAN", "Water. Food. Enough for a while.")
 			say("ROHAN", "There are more houses out there. Everyone left in a hurry.")
-			if not p.crowbar: say("ROHAN", "Wasn't there a crowbar by the Sharmas' front door? That would open a lot.")
+			if not p.crowbar: say("ROHAN", "I should still get that crowbar from the Sharmas' front door.")
 		7:
 			say("RADIO", "*static* ...anyone out there... this is Ridge Station... evacuation... *static*")
 			say("ROHAN", "Survivors! But the radio is almost dead.")
@@ -1622,6 +1625,7 @@ func place_struct(id: String, x: float, z: float) -> Dictionary:
 			st.g = W.scan("new/table_wooden_kitchen", x, z, 0)
 			W.add_col(x, z, 1.2, 0.8)
 	structs.append(st)
+	W.shop_broken.visible = not shop_fixed()
 	return st
 
 func fires() -> int:
@@ -2972,7 +2976,7 @@ func autotest() -> void:
 	check(not shop_fixed() and p.wood == 3 and inter_label(shop) != "", "the barn workbench stays broken without 4 wood")
 	p.wood = 4
 	inter_act(shop)
-	check(shop_fixed() and p.wood == 0 and p.scrap == 0 and near_bench() and inter_label(shop) == "", "fixed the barn workbench with 4 wood and 2 scrap")
+	check(not W.shop_broken.visible and shop_fixed() and p.wood == 0 and p.scrap == 0 and near_bench() and inter_label(shop) == "", "fixed the barn workbench with 4 wood and 2 scrap")
 	p.x = sx0; p.z = sz0; p.wood = sw0; p.scrap = ss0
 	p.cloth = 0; p.scrap = 0; p.bag_kg = 20.0
 	# the list, the weight and the chest

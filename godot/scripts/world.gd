@@ -900,6 +900,28 @@ func _workshop() -> void:
 	scan("new/rope_coil", -1.4, 0.4, 0.8, 1.0, g)
 	var lamp := _lamp(Color("ffab58"), 0.0, 7.0, Vector3(SHOP.x, 2.6, SHOP.y - 0.4), false, self)
 	_night_lamps.append(lamp)
+	shop_broken = group(SHOP.x, SHOP.y)   # main.gd hides it once the bench is fixed
+	var t := scan("new/table_wooden_kitchen", 0, 0, 0.5, 1.0, shop_broken)
+	t.rotation.z = 1.45
+	t.position.y = 0.6
+	name_tag("Broken workbench", 1.5, shop_broken)
+
+var shop_broken: Node3D
+
+## A floating name that can be read from far off and through walls, for things the player has to find.
+func name_tag(text: String, y: float, parent: Node) -> void:
+	var l := Label3D.new()
+	l.text = text
+	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	l.fixed_size = true
+	l.no_depth_test = true
+	l.pixel_size = 0.0011
+	l.font_size = 28
+	l.outline_size = 8
+	l.modulate = Color("ffd75a")
+	l.position.y = y
+	l.visibility_range_end = 90
+	parent.add_child(l)
 
 func _farm() -> void:
 	_home()
@@ -1899,6 +1921,7 @@ func _story_props() -> void:
 			var cb := crowbar(pk.node)
 			cb.position.y = 0.07
 			cb.rotation.x = -0.22
+			name_tag("Crowbar", 1.0, pk.node)
 		else:
 			scan("ammo_box", 0, 0, 0.5, 2.2, pk.node)
 	# campfire lights made up front so placing a fire never hitches
