@@ -12,3 +12,7 @@ godot/reels/
 Thumbs.db
 .DS_Store
 *.blend1
+
+# python cache and rendered reel videos (too big for GitHub)
+__pycache__/
+video_outputs/
